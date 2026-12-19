@@ -1,0 +1,18 @@
+# Architecture
+
+CoreBalancer is a single foreground Windows executable. The main thread owns collection, presentation, and the monitoring lifecycle. Sampling uses documented user-mode APIs.
+
+| Area | Responsibility |
+| --- | --- |
+| `src/main.cpp` | Parses the mode through the CLI layer, schedules samples on a monotonic clock, handles console interrupts, and renders output. |
+| `src/monitoring/monitoring_session.*` and `lifecycle.h` | Own the active session, establish baseline readings, and manage startup, stop, and cleanup. |
+| `src/monitoring/system_sampler.*` and `pdh_session.*` | Collect local system and self metrics through PDH, Win32, and PSAPI. |
+| `src/monitoring/process_sampler.*` and `process_history.*` | Enumerate processes when requested, query available counters through limited-access handles, and calculate rates for verified identities. |
+| `src/model/` and `src/cli/` | Represent sample data and unavailable fields, parse options, rank process rows, and format console output. |
+| `tests/test_main.cpp` | Exercises deterministic calculations and lifecycle paths, with a separate opt-in Windows integration mode. |
+
+The CLI requests one sample from the session at a time. The system sampler reuses one report object and the counter arrays sized during initialization. The process sampler retains its current snapshot and the previous verified counters needed for deltas. It drops prior entries that disappear or lose a verified identity. The CLI then orders references to the current process rows without moving the underlying records.
+
+For `n` processes, history lookup and sorting take O(n log n) time for comparable snapshot sizes and O(n) space. Ranking the top `k` takes O(n log k) comparisons for `k > 1` and O(n) comparisons for one row. Working storage tracks the largest snapshot seen in the current session.
+
+See [monitoring](monitoring.md) for metric semantics and [lifecycle](lifecycle.md) for ownership and failure behavior.

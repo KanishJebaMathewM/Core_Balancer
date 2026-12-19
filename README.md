@@ -1,0 +1,82 @@
+# CoreBalancer
+
+CoreBalancer is a native Windows command-line resource monitor written in C++17. It runs in user mode and reports read-only measurements for investigating resource contention on a local machine.
+
+**Status** · Early development. System monitoring, optional process monitoring, and an explicit monitoring lifecycle are implemented.
+
+## Why CoreBalancer
+
+CPU load, paging activity, disk throughput, and memory usage answer different questions. Sampling them together gives you evidence to investigate which resources are busy and which processes contribute to that activity.
+
+| Area | Current capabilities |
+| --- | --- |
+| System | Total and logical CPU utilization, physical memory, system commit, paging rates, disk throughput, and disk queue length |
+| Process | Optional top table by CPU, working set, private commit, or read and write transfer rates |
+| Lifecycle | Synchronous setup, timed sampling, bounded runs, and Ctrl+C shutdown |
+
+The CLI owns the sampling loop and presentation. A monitoring session owns the system sampler and, when enabled, the process sampler. Windows Performance Counters and Win32 APIs supply measurements. Process rates use elapsed monotonic time and match successive samples by PID and creation time. See [architecture](docs/architecture.md) and [lifecycle](docs/lifecycle.md).
+
+## Build
+
+The current build has been tested on 64-bit Windows 10 using Windows PowerShell 5.1 and the MSYS2 UCRT64 G++ 13.2 toolchain. You need the UCRT64 C++ compiler and its Windows headers, import libraries, and runtime DLLs available through the toolchain installation. Put its bin directory on your shell's PATH.
+
+Run from the repository root in PowerShell.
+
+```powershell
+$compiler = (Get-Command g++.exe -CommandType Application -ErrorAction Stop).Source
+New-Item -ItemType Directory -Path .\build -Force | Out-Null
+$flags = @(
+    '-std=c++17', '-O2', '-Wall', '-Wextra', '-Wpedantic', '-Wconversion',
+    '-Wsign-conversion', '-DWIN32_LEAN_AND_MEAN', '-DNOMINMAX',
+    '-D_WIN32_WINNT=0x0A00', '-DPSAPI_VERSION=1'
+)
+$commonSources = @(
+    'src\cli\options.cpp', 'src\cli\process_report.cpp',
+    'src\monitoring\monitoring_session.cpp', 'src\monitoring\pdh_session.cpp',
+    'src\monitoring\system_sampler.cpp', 'src\monitoring\process_history.cpp',
+    'src\monitoring\process_sampler.cpp'
+)
+& $compiler @flags src\main.cpp src\cli\report.cpp @commonSources -o build\corebalancer.exe -lpdh -lpsapi
+if ($LASTEXITCODE -ne 0) { throw "CoreBalancer build failed (exit $LASTEXITCODE)." }
+```
+
+See [building and troubleshooting](docs/building.md) for toolchain checks and the test build command.
+
+## Run
+
+```powershell
+.\build\corebalancer.exe --samples 5
+.\build\corebalancer.exe --processes --top 10 --sort cpu --samples 5
+.\build\corebalancer.exe --help
+```
+
+Samples are scheduled every two seconds. Omit `--samples` for continuous monitoring and press Ctrl+C to stop. The process table defaults to ten rows sorted by CPU. Available sort keys are `cpu`, `working-set`, `private`, `read`, and `write`.
+
+Synthetic example — not a real system measurement.
+
+```text
+Sample 1 | <UTC timestamp> | interval 2.000 s
+  CPU           total 15.00% | logical processors 4 | 0:0 12.00% | 0:1 18.00% | 0:2 14.00% | 0:3 16.00%
+  Physical RAM  total 8192.00 MiB | available 6144.00 MiB | used 2048.00 MiB (25.00%)
+  System commit 3072.00 MiB / 16384.00 MiB (18.75%)
+  Paging        input 8.00 pages/s | output 0.00 pages/s | reads 2.00 ops/s | writes 0.00 ops/s
+  Disk          queue 0.00 requests | read 65536.00 B/s | write 32768.00 B/s
+  CoreBalancer  working set 12.00 MiB | private commit 6.00 MiB | CPU 0.050%
+
+  Processes     2 observed | 2 shown | 1 access denied | 0 rejected CPU deltas
+     PID  Executable                  CPU%    WS MiB  Priv MiB       Read B/s      Write B/s Threads Handles  Access
+   41001  ExampleWorker.exe            4.000    128.00     96.00        8192.00        4096.00       6      42  queried
+   41002  ExampleBlocked.exe             N/A       N/A       N/A            N/A            N/A       2     N/A  denied
+```
+
+## Privacy and limitations
+
+Monitoring stays local and uses standard-user permissions. CoreBalancer prints samples to the console and keeps the data needed for rate calculations in memory. Process details are opt-in. Treat copied, redirected, or captured console output as potentially sensitive. See [Privacy](PRIVACY.md) and [Security](SECURITY.md).
+
+Windows may restrict access to processes and counters. The table ranks the accessible readings for each sample, and short-lived processes may exit between snapshots. Sampling intervals vary with scheduling. See [metric definitions and interpretation](docs/monitoring.md).
+
+## Tests and contributions
+
+Follow [the test instructions](docs/testing.md) to run the deterministic suite, bounded CLI checks, and the optional Windows integration test. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
+
+The [roadmap](docs/roadmap.md) separates the current monitor from proposed diagnostic analysis and consent-based local exports. License selection is pending. This repository currently has no open-source license.

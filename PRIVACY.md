@@ -1,0 +1,25 @@
+# Privacy
+
+CoreBalancer monitors the local Windows system using standard-user privileges. Review of the current source and binaries found no outbound network or telemetry upload functionality. The console application collects samples while the monitoring session is active.
+
+## Data collected
+
+| Mode | Data |
+| --- | --- |
+| System monitoring | UTC sample time, elapsed sampling time, total and per-logical-processor CPU, physical memory, system commit, paging rates, disk throughput and queue length, and CoreBalancer's own CPU, working set, and private commit |
+| Optional process monitoring | Executable basenames, PIDs, thread counts, access status, and available handle counts, working sets, private commit, CPU and read/write transfer rates |
+| Internal process identity | Process creation timestamps paired with PIDs to keep rate calculations attached to the same process. The table omits creation timestamps. |
+
+The process sampler queries resource counters and process metadata. The implementation collects no external process memory contents, command-line or environment data, full executable paths, clipboard contents, browser history, window titles, or document contents.
+
+## Retention and output
+
+The system sampler keeps its current sample and the baselines needed for rates. With process monitoring enabled, the process sampler keeps the current snapshot and the previous verified counters it needs for deltas. These buffers belong to the active session and are released when it stops.
+
+Samples and status messages go to standard output. Diagnostics go to standard error. CoreBalancer creates no automatic persistent monitoring logs. Other software can retain output. Shell redirection, terminal scrollback or logging, screenshots, and copied output can expose process names, PIDs, timestamps, and activity patterns when shared. Review and redact any capture before sharing it.
+
+## Requirements for future features
+
+Diagnostic export must be local, explicitly initiated by the user, and redacted by default. The user should be able to review the fields and choose the destination before anything is written. Collection should use the minimum necessary permissions and bounded retention, with no automatic cloud uploads, third-party analytics, or hidden background execution.
+
+These statements describe the reviewed implementation. The surrounding terminal, operating system, and user-selected tools govern their own data handling.
