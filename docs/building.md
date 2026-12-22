@@ -29,3 +29,15 @@ if ($LASTEXITCODE -ne 0) { throw "CoreBalancer test build failed (exit $LASTEXIT
 ```
 
 The production and test recipes use the source list, compiler flags, and Windows libraries from the validated build. The project uses a direct compiler invocation and an in-repository test harness. See [testing](testing.md) for runtime checks.
+
+## Build the owned-worker test target
+
+Use the same `$compiler` and `$flags` initialized in the README. These sources are exclusive to the test target.
+
+```powershell
+& $compiler @flags tests\lease\test_main.cpp tests\lease\lease_model_tests.cpp tests\lease\priority_lease.cpp tests\lease\owned_worker.cpp -o build\corebalancer_lease_tests.exe -luser32 -ladvapi32
+if ($LASTEXITCODE -ne 0) { throw "Owned-worker test build failed (exit $LASTEXITCODE)." }
+.\build\corebalancer_lease_tests.exe --synthetic
+```
+
+See [owned-worker tests](owned-worker-test.md) for the explicit live commands and containment guarantees.

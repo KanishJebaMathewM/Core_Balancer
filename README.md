@@ -2,7 +2,7 @@
 
 CoreBalancer is a native Windows command-line resource monitor written in C++17. It runs in user mode and reports read-only measurements for investigating resource contention on a local machine.
 
-**Status** · Early development through Phase 3.5. The monitor starts in read-only system mode. Process monitoring, pressure analysis, dry-run recommendations, and timing diagnostics are opt-in.
+**Status** · Early development through Phase 4A. The monitor starts in read-only system mode. Process monitoring, pressure analysis, dry-run recommendations, and timing diagnostics are opt-in. Phase 4A adds a separate test target that exercises a priority lease on its own disposable worker.
 
 ## Why CoreBalancer
 
@@ -69,6 +69,8 @@ Samples are scheduled every two seconds. Omit `--samples` for continuous monitor
 
 `--diagnostics` prints scheduling coverage and per-stage timings after a bounded run or Ctrl+C. See [monitoring reliability](docs/reliability.md).
 
+The [Phase 4A owned-worker test](docs/owned-worker-test.md) is a separate executable. It verifies conditional priority restoration and controller-loss containment on a worker it creates. [Phase 4B](docs/phase-4-design.md) is a proposal for reversible actions on real applications and requires a separate implementation decision.
+
 Synthetic example — not a real system measurement.
 
 ```text
@@ -94,6 +96,6 @@ Windows may restrict access to processes and counters. The table ranks the acces
 
 ## Tests and contributions
 
-Follow [the test instructions](docs/testing.md) to run the deterministic suites, bounded CLI checks and Windows integration modes. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
+Follow [the test instructions](docs/testing.md) to run the deterministic suites, bounded CLI checks, Windows integration modes, and separate owned-worker tests. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
 
 The [roadmap](docs/roadmap.md) records completed phases and future work. License selection is pending.

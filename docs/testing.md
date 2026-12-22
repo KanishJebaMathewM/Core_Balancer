@@ -27,6 +27,10 @@ The reliability suite checks pending pressure, repeated observation gaps, stale 
 
 To check cancellation, start the monitor without a sample limit and press Ctrl+C after a report. Verify that the application finishes cleanup and exits successfully. A query already in progress can delay the stop.
 
+## Phase 4A worker verification
+
+Build the separate [owned-worker test target](building.md#build-the-owned-worker-test-target). Run `--synthetic` for expiry, cancellation, conditional restoration and injected failure cases. In a non-elevated interactive Windows session, run `--owned-worker-test` to verify the priority readbacks and `--controller-loss-test` to verify that the exact worker exits. Record whether the latter observed an active lease before controller loss. See [the test protocol](owned-worker-test.md).
+
 ## Reproducible overhead checks
 
 1. Define and record the workload before measuring. Use system-only monitoring, process monitoring, system-only with analysis, and process monitoring with analysis. Keep the run duration, machine state, and output destination comparable.

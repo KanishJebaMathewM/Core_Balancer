@@ -1,6 +1,6 @@
 # Architecture
 
-The CoreBalancer monitor is a single foreground Windows executable. The main thread owns collection, presentation, and the monitoring lifecycle. Sampling uses documented user-mode APIs.
+The CoreBalancer monitor is a single foreground Windows executable. The main thread owns collection, presentation, and the monitoring lifecycle. Sampling uses documented user-mode APIs. The [owned-worker test harness](owned-worker-test.md) is built as a separate executable.
 
 | Area | Responsibility |
 | --- | --- |
