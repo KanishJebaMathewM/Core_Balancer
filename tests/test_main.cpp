@@ -10,13 +10,18 @@
 #include <sstream>
 #include <string_view>
 
+void run_pressure_tests();
+void print_pressure_example();
+
 namespace {
 
 using namespace corebalancer;
 using namespace std::chrono_literals;
+std::uint64_t checks = 0;
 
 void check(bool condition, const char* message)
 {
+    ++checks;
     if (!condition) {
         throw std::runtime_error(message);
     }
@@ -196,8 +201,18 @@ void command_line()
     check(options && options->processes && options->sort == ProcessSort::read &&
           options->top == 3 && options->sample_limit == 5, "Valid options were rejected");
     const char* help[] = {"corebalancer", "--help"};
-    check(parse_options(1, help) && !parse_options(1, help)->processes &&
-          parse_options(2, help) && parse_options(2, help)->help, "Phase 1A CLI compatibility");
+    const auto defaults = parse_options(1, help);
+    check(defaults && !defaults->processes && !defaults->analyze &&
+          parse_options(2, help) && parse_options(2, help)->help,
+          "Phase 1A CLI compatibility");
+    const char* analysis[] = {"corebalancer", "--analyze", "--samples", "35"};
+    const auto analyzed = parse_options(4, analysis);
+    check(analyzed && analyzed->analyze && !analyzed->processes && analyzed->sample_limit == 35,
+          "System-only analysis options were rejected");
+    const char* combined[] = {"corebalancer", "--analyze", "--processes", "--top", "5", "--sort", "cpu"};
+    const auto both = parse_options(7, combined);
+    check(both && both->analyze && both->processes && both->top == 5 && both->sort == ProcessSort::cpu,
+          "Process-plus-analysis options were rejected");
     const char* invalid[][5] = {
         {"corebalancer", "--samples", "0"},
         {"corebalancer", "--samples", "18446744073709551616"},
@@ -208,6 +223,8 @@ void command_line()
         {"corebalancer", "--processes", "--sort", "pid"},
         {"corebalancer", "--processes", "--sort"},
         {"corebalancer", "--processes", "--processes"},
+        {"corebalancer", "--analyze", "--analyze"},
+        {"corebalancer", "--analyze", "--top", "5"},
         {"corebalancer", "--samples", "1", "--samples", "2"},
         {"corebalancer", "--help", "--processes"}
     };
@@ -299,7 +316,7 @@ void simulated_lifecycle()
 void windows_lifecycle()
 {
     MonitorLifecycle<MonitoringSession> lifecycle;
-    const auto factory = [] { return std::make_unique<MonitoringSession>(true); };
+    const auto factory = [] { return std::make_unique<MonitoringSession>(true, true); };
     std::size_t denied = 0;
     const HANDLE self = GetCurrentProcess();
     for (int cycle = 1; cycle <= 3; ++cycle) {
@@ -315,6 +332,15 @@ void windows_lifecycle()
                       !row.handles, "An unverified row received fabricated metrics");
             }
         }
+        const auto* started = lifecycle.observer()->pressure();
+        check(started && !started->time && !started->processes &&
+              started->resources[index(Resource::cpu)].state == State::unknown,
+              "STARTING analyzed the priming sample or restart reused pressure history");
+        lifecycle.observer()->collect();
+        const auto* observing = lifecycle.observer()->pressure();
+        const auto state = observing->resources[index(Resource::cpu)].state;
+        check(observing->time && observing->processes && (state == State::unknown || state == State::warming_up),
+              "First real observation reused old analysis evidence");
         check(lifecycle.stop() && lifecycle.stop() && lifecycle.state() == MonitorState::off &&
               !lifecycle.observer(), "Real monitoring did not return to OFF");
         DWORD handles = 0;
@@ -338,6 +364,11 @@ int main(int argc, char* argv[])
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--windows-integration") {
             run("real lifecycle and inaccessible processes", windows_lifecycle);
+            std::cout << checks << " Windows integration assertions passed\n" << std::flush;
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--pressure-example") {
+            print_pressure_example();
             return 0;
         }
         if (argc != 1) {
@@ -348,6 +379,8 @@ int main(int argc, char* argv[])
         run("ranking ties, unavailable values and empty inputs", ranking);
         run("CLI options", command_line);
         run("simulated lifecycle and cleanup", simulated_lifecycle);
+        std::cout << checks << " regression assertions passed across 5 suites\n";
+        run_pressure_tests();
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';
         return 1;

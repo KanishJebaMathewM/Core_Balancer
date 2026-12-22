@@ -2,7 +2,7 @@
 
 CoreBalancer is a native Windows command-line resource monitor written in C++17. It runs in user mode and reports read-only measurements for investigating resource contention on a local machine.
 
-**Status** · Early development. System monitoring, optional process monitoring, and an explicit monitoring lifecycle are implemented.
+**Status** · Early development through Phase 2. The monitor starts in read-only system mode. Process monitoring and pressure analysis are opt-in.
 
 ## Why CoreBalancer
 
@@ -12,6 +12,7 @@ CPU load, paging activity, disk throughput, and memory usage answer different qu
 | --- | --- |
 | System | Total and logical CPU utilization, physical memory, system commit, paging rates, disk throughput, and disk queue length |
 | Process | Optional top table by CPU, working set, private commit, or read and write transfer rates |
+| Analysis | Opt-in sustained CPU, RAM, commit, and paging assessments, with storage activity and optional process contributors |
 | Lifecycle | Synchronous setup, timed sampling, bounded runs, and Ctrl+C shutdown |
 
 The CLI owns the sampling loop and presentation. A monitoring session owns the system sampler and, when enabled, the process sampler. Windows Performance Counters and Win32 APIs supply measurements. Process rates use elapsed monotonic time and match successive samples by PID and creation time. See [architecture](docs/architecture.md) and [lifecycle](docs/lifecycle.md).
@@ -31,7 +32,8 @@ $flags = @(
     '-D_WIN32_WINNT=0x0A00', '-DPSAPI_VERSION=1'
 )
 $commonSources = @(
-    'src\cli\options.cpp', 'src\cli\process_report.cpp',
+    'src\analysis\pressure_analyzer.cpp',
+    'src\cli\options.cpp', 'src\cli\process_report.cpp', 'src\cli\pressure_report.cpp',
     'src\monitoring\monitoring_session.cpp', 'src\monitoring\pdh_session.cpp',
     'src\monitoring\system_sampler.cpp', 'src\monitoring\process_history.cpp',
     'src\monitoring\process_sampler.cpp'
@@ -47,10 +49,14 @@ See [building and troubleshooting](docs/building.md) for toolchain checks and th
 ```powershell
 .\build\corebalancer.exe --samples 5
 .\build\corebalancer.exe --processes --top 10 --sort cpu --samples 5
+.\build\corebalancer.exe --analyze --samples 35
+.\build\corebalancer.exe --analyze --processes --top 5 --sort cpu --samples 35
 .\build\corebalancer.exe --help
 ```
 
 Samples are scheduled every two seconds. Omit `--samples` for continuous monitoring and press Ctrl+C to stop. The process table defaults to ten rows sorted by CPU. Available sort keys are `cpu`, `working-set`, `private`, `read`, and `write`.
+
+`--analyze` adds periodic pressure assessments based on up to 60 seconds of existing measurements. A 35-sample run gives the 60-second window time to fill at the default cadence. See [resource pressure analysis](docs/pressure-analysis.md).
 
 Synthetic example — not a real system measurement.
 
@@ -77,6 +83,6 @@ Windows may restrict access to processes and counters. The table ranks the acces
 
 ## Tests and contributions
 
-Follow [the test instructions](docs/testing.md) to run the deterministic suite, bounded CLI checks, and the optional Windows integration test. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
+Follow [the test instructions](docs/testing.md) to run the deterministic suites, bounded CLI checks and Windows integration modes. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
 
-The [roadmap](docs/roadmap.md) separates the current monitor from proposed diagnostic analysis and consent-based local exports. License selection is pending. This repository currently has no open-source license.
+The [roadmap](docs/roadmap.md) records completed phases and future work. License selection is pending.

@@ -17,6 +17,8 @@ stateDiagram-v2
 
 During STARTING, the controller creates the session and primes rate baselines. An observer becomes available after that initialization succeeds. Duplicate starts while observing and duplicate stops while off are safe. A stop requested during initialization leaves the controller in STOPPING until the initialization call returns and the controller can release the session.
 
+An analysis-enabled session allocates its analyzer in STARTING. Baseline priming populates the samplers, and the first OBSERVER collection begins pressure history. During STOPPING the analyzer is released before closing the PDH query. A retry after cleanup creates fresh history. Startup and collection failures use the existing diagnostic path.
+
 Ctrl+C signals the console event. The owner thread wakes from its timed wait or finishes its current collection call before cleanup. The PDH query and optional process history belong to the session. The process enumeration snapshot and each individual process handle are scoped to the collection pass.
 
 OFF has no active monitoring session, process handles, or retained query. Complete exit also releases the console event and ends the CLI process. A cleanup error leaves the controller in ERROR with diagnostic information so the caller can retry cleanup. The CLI reports a successful interruption after cleanup succeeds.

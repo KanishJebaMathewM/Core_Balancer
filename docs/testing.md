@@ -8,17 +8,20 @@ Build the monitor and test executable using [the build instructions](building.md
 .\build\corebalancer_tests.exe
 .\build\corebalancer.exe --samples 5
 .\build\corebalancer.exe --processes --top 10 --sort cpu --samples 5
+.\build\corebalancer.exe --analyze --samples 35
+.\build\corebalancer.exe --analyze --processes --top 5 --sort cpu --samples 35
 .\build\corebalancer_tests.exe --windows-integration
+.\build\corebalancer_tests.exe --pressure-example
 ```
 
-The default suite uses synthetic data and simulated resources. It covers PID reuse, missing and invalid baselines, rate arithmetic, inaccessible samples, ranking, argument handling, and lifecycle transitions. The opt-in Windows integration mode uses real local snapshots to verify cleanup and access-limited behavior. Keep its output local.
+The default suite uses synthetic data and simulated resources. It covers PID reuse, missing and invalid baselines, rate arithmetic, inaccessible samples, ranking, argument handling, bounded windows, pressure transitions, correlation, and lifecycle. A fixed-seed 100,000-observation stream is replayed against two analyzers and checks history, metric, state, and attribution invariants. `--pressure-example` renders a synthetic fixture through the production reporter. The opt-in Windows integration mode takes local snapshots and verifies fresh analyzer history after restart. Keep its output local.
 
 To check cancellation, start the monitor without a sample limit and press Ctrl+C after a report. Verify that the application finishes cleanup and exits successfully. A query already in progress can delay the stop.
 
 ## Reproducible overhead checks
 
-1. Define and record the workload before measuring. Run the same workload with the monitor off, in system-only mode, and with process monitoring enabled. Keep the run duration, machine state, and output destination comparable.
-2. Use bounded runs. For a short comparison, choose the same sample limit for the two monitoring modes. For idle overhead, leave the host at idle during repeated trials and account for initialization separately from steady-state measurements.
+1. Define and record the workload before measuring. Use system-only monitoring, process monitoring, system-only with analysis, and process monitoring with analysis. Keep the run duration, machine state, and output destination comparable.
+2. Use the same bounded sample count across modes. For idle overhead, leave the host at idle during repeated trials and account for initialization separately from steady-state measurements. A 35-sample analysis run exercises the complete 60-second window at the default cadence when counters are available.
 3. Record elapsed time, process CPU seconds, peak working set and private commit, handle-count range, actual sample intervals, and access or sampling failures. Express aggregate CPU overhead as CPU seconds divided by elapsed seconds and active logical processor count. Report whether measurements include startup.
 4. Repeat trials and report the spread across runs. Use Windows performance tools to check comparable readings where practical. Document whether the reference sampling overlapped the runs and could have changed the workload.
-5. Publish the procedure rather than raw local captures. If an example uses generated data, label it as synthetic and keep it separate from measured results.
+5. Keep actual machine captures in the ignored private report. Label published examples as synthetic.

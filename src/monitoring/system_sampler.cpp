@@ -73,6 +73,7 @@ const SystemSample& SystemSampler::collect()
 {
     pdh_.collect();
     const auto now = Clock::now();
+    sample_.monotonic_timestamp = now;
     sample_.timestamp = std::chrono::system_clock::now();
     sample_.interval_seconds = previous_sample_
         ? std::chrono::duration<double>(now - *previous_sample_).count() : 0.0;

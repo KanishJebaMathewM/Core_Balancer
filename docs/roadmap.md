@@ -1,15 +1,12 @@
 # Roadmap
 
-## Implemented
+## Implemented through Phase 2
 
-- Native Windows system monitoring with optional process resource tables.
-- Read-only data collection, standard-user operation, and local console output.
-- Explicit session lifecycle with bounded runs, Ctrl+C shutdown, and cleanup.
-- Deterministic unit tests and an opt-in Windows integration check.
+- **Phase 1** provides native Windows system monitoring, optional process tables, and an explicit monitoring lifecycle. Sampling runs locally under standard-user permissions.
+- **Phase 2** adds opt-in resource pressure analysis with bounded history and explainable evidence. [Pressure analysis](pressure-analysis.md)
 
 ## Proposed
 
-- A separate read-only analyzer that consumes bounded sample histories and explains sustained resource pressure using multiple signals.
 - Explicitly initiated local diagnostic export with a redacted preview, a user-selected destination, and bounded data retention.
 - Broader Windows compatibility and repeated overhead validation under controlled workloads.
 
