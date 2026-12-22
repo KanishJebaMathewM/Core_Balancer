@@ -1,3 +1,4 @@
+#include "cli/decision_report.h"
 #include "cli/options.h"
 #include "cli/pressure_report.h"
 #include "cli/process_report.h"
@@ -114,6 +115,7 @@ bool display_samples(const corebalancer::Options& options, const ConsoleStop& st
     auto next = Clock::now() + sample_interval;
     std::vector<const corebalancer::ProcessSample*> ranked;
     corebalancer::PressureReporter pressure_reporter;
+    corebalancer::DecisionReporter decision_reporter;
     const auto limit = options.sample_limit;
     for (std::uint64_t displayed = 0; limit == 0 || displayed < limit; ++displayed) {
         if (stop.wait_until(next)) {
@@ -133,6 +135,9 @@ bool display_samples(const corebalancer::Options& options, const ConsoleStop& st
         if (const auto* pressure = session.pressure()) {
             pressure_reporter.write_if_due(std::cout, *pressure, final_sample);
         }
+        if (const auto* decision = session.decision()) {
+            decision_reporter.write_if_due(std::cout, *decision, session.decision_core_microseconds(), final_sample);
+        }
         if (!std::cout) {
             throw std::ios_base::failure("Could not write sample output");
         }
@@ -151,7 +156,7 @@ void monitor(const corebalancer::Options& options)
     ConsoleStop stop;
     Lifecycle lifecycle;
     if (!lifecycle.start([&options] {
-        return std::make_unique<corebalancer::MonitoringSession>(options.processes, options.analyze);
+        return std::make_unique<corebalancer::MonitoringSession>(options.processes, options.analyze, options.recommend);
     })) {
         report_monitor_failure(lifecycle);
     }

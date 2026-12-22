@@ -55,6 +55,8 @@ std::optional<Options> parse_options(int argc, const char* const argv[])
             options.processes = true;
         } else if (argument == "--analyze" && !options.analyze) {
             options.analyze = true;
+        } else if (argument == "--recommend" && !options.recommend) {
+            options.recommend = true;
         } else if (argument == "--samples" && options.sample_limit == 0 &&
                    i + 1 < argc && parse_count(argv[++i], options.sample_limit)) {
             continue;
@@ -68,7 +70,7 @@ std::optional<Options> parse_options(int argc, const char* const argv[])
             return std::nullopt;
         }
     }
-    if ((top != 0 || sort) && !options.processes) {
+    if (((top != 0 || sort) && !options.processes) || (options.recommend && !options.analyze)) {
         return std::nullopt;
     }
     return options;
@@ -76,9 +78,10 @@ std::optional<Options> parse_options(int argc, const char* const argv[])
 
 void usage(std::ostream& out)
 {
-    out << "Usage: corebalancer [--samples N] [--analyze] [--processes [--top N] [--sort METRIC]]\n"
+    out << "Usage: corebalancer [--samples N] [--analyze [--recommend]] [--processes [--top N] [--sort METRIC]]\n"
         << "Samples Windows every 2 seconds. Without a sample count, press Ctrl+C to stop.\n"
         << "--analyze reports sustained resource pressure using a bounded history.\n"
+        << "--recommend adds dry-run decisions and requires --analyze. Foreground sampling requires --processes.\n"
         << "Process table defaults to the top 10 by CPU. --top accepts 1 to " << max_top << ".\n"
         << "Sort metrics: cpu, working-set, private, read, write.\n";
 }

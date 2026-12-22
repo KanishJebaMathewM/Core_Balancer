@@ -14,6 +14,7 @@ struct Options {
     bool help = false;
     std::size_t top = 10;
     ProcessSort sort = ProcessSort::cpu;
+    bool recommend = false;
 };
 
 std::optional<Options> parse_options(int argc, const char* const argv[]);

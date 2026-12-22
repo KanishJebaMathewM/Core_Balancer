@@ -23,6 +23,8 @@ struct ProcessSample {
     std::optional<double> read_bytes_per_second;
     std::optional<double> write_bytes_per_second;
     std::optional<std::uint32_t> handles;
+    std::optional<double> cpu_interval_seconds;
+    std::optional<double> io_interval_seconds;
 };
 
 struct ProcessSnapshot {

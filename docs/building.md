@@ -1,6 +1,6 @@
 # Building on Windows
 
-The validated toolchain is MSYS2 UCRT64 G++ 13.2 on 64-bit Windows 10 with Windows PowerShell 5.1. The source targets C++17 and uses the Windows PDH and PSAPI import libraries. The executable uses the C++ runtime DLLs from the same toolchain. Other toolchains or Windows releases require separate validation.
+The validated toolchain is MSYS2 UCRT64 G++ 13.2 on 64-bit Windows 10 with Windows PowerShell 5.1. The source targets C++17 and uses the Windows PDH, PSAPI, User32, and Advapi32 import libraries. The executable uses the C++ runtime DLLs from the same toolchain. Other toolchains or Windows releases require separate validation.
 
 ## Check the toolchain
 
@@ -23,7 +23,7 @@ Run the [README build block](../README.md#build) from the repository root. It de
 To build the test executable, continue in the same PowerShell session after the README build block.
 
 ```powershell
-& $compiler @flags tests\test_main.cpp tests\pressure_tests.cpp @commonSources -o build\corebalancer_tests.exe -lpdh -lpsapi
+& $compiler @flags tests\test_main.cpp tests\pressure_tests.cpp tests\decision_tests.cpp @commonSources -o build\corebalancer_tests.exe -lpdh -lpsapi -luser32 -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "CoreBalancer test build failed (exit $LASTEXITCODE)." }
 .\build\corebalancer_tests.exe
 ```

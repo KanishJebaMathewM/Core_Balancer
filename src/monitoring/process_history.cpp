@@ -26,6 +26,8 @@ bool ProcessHistory::observe(ProcessSample& row, const ProcessReading& reading)
     row.cpu_percent.reset();
     row.read_bytes_per_second.reset();
     row.write_bytes_per_second.reset();
+    row.cpu_interval_seconds.reset();
+    row.io_interval_seconds.reset();
     next_.push_back(reading);
     const auto previous = std::lower_bound(previous_.begin(), previous_.end(), reading.pid,
         [](const ProcessReading& entry, std::uint32_t pid) { return entry.pid < pid; });
@@ -38,6 +40,9 @@ bool ProcessHistory::observe(ProcessSample& row, const ProcessReading& reading)
         const double elapsed = std::chrono::duration<double>(reading.io->time - previous->io->time).count();
         row.read_bytes_per_second = transfer_rate(reading.io->read_bytes, previous->io->read_bytes, elapsed);
         row.write_bytes_per_second = transfer_rate(reading.io->write_bytes, previous->io->write_bytes, elapsed);
+        if (row.read_bytes_per_second || row.write_bytes_per_second) {
+            row.io_interval_seconds = elapsed;
+        }
     }
 
     if (logical_processors_ == 0) {
@@ -57,6 +62,7 @@ bool ProcessHistory::observe(ProcessSample& row, const ProcessReading& reading)
         return true;
     }
     row.cpu_percent = static_cast<double>(percent);
+    row.cpu_interval_seconds = static_cast<double>(elapsed);
     return false;
 }
 

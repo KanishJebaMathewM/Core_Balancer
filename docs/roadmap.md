@@ -1,9 +1,10 @@
 # Roadmap
 
-## Implemented through Phase 2
+## Implemented through Phase 3
 
 - **Phase 1** provides native Windows system monitoring, optional process tables, and an explicit monitoring lifecycle. Sampling runs locally under standard-user permissions.
 - **Phase 2** adds opt-in resource pressure analysis with bounded history and explainable evidence. [Pressure analysis](pressure-analysis.md)
+- **Phase 3** adds opt-in dry-run decisions and foreground protection. The monitor issues system-level advice and checks a bounded process cohort when process monitoring is enabled. [Decision engine](decision-engine.md)
 
 ## Proposed
 

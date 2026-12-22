@@ -12,6 +12,8 @@
 
 void run_pressure_tests();
 void print_pressure_example();
+void run_decision_tests();
+void print_decision_example();
 
 namespace {
 
@@ -202,7 +204,7 @@ void command_line()
           options->top == 3 && options->sample_limit == 5, "Valid options were rejected");
     const char* help[] = {"corebalancer", "--help"};
     const auto defaults = parse_options(1, help);
-    check(defaults && !defaults->processes && !defaults->analyze &&
+    check(defaults && !defaults->processes && !defaults->analyze && !defaults->recommend &&
           parse_options(2, help) && parse_options(2, help)->help,
           "Phase 1A CLI compatibility");
     const char* analysis[] = {"corebalancer", "--analyze", "--samples", "35"};
@@ -213,6 +215,14 @@ void command_line()
     const auto both = parse_options(7, combined);
     check(both && both->analyze && both->processes && both->top == 5 && both->sort == ProcessSort::cpu,
           "Process-plus-analysis options were rejected");
+    const char* decision[] = {"corebalancer", "--recommend", "--analyze", "--samples", "35"};
+    const auto system_decision = parse_options(5, decision);
+    check(system_decision && system_decision->recommend && system_decision->analyze && !system_decision->processes,
+          "Dry run silently enabled process monitoring or rejected the supported dependency");
+    const char* process_decision[] = {"corebalancer", "--analyze", "--processes", "--recommend", "--top", "5"};
+    const auto tracked = parse_options(6, process_decision);
+    check(tracked && tracked->recommend && tracked->processes && tracked->top == 5,
+          "Combined pressure, process, and decision options were rejected");
     const char* invalid[][5] = {
         {"corebalancer", "--samples", "0"},
         {"corebalancer", "--samples", "18446744073709551616"},
@@ -225,6 +235,9 @@ void command_line()
         {"corebalancer", "--processes", "--processes"},
         {"corebalancer", "--analyze", "--analyze"},
         {"corebalancer", "--analyze", "--top", "5"},
+        {"corebalancer", "--recommend"},
+        {"corebalancer", "--recommend", "--processes"},
+        {"corebalancer", "--analyze", "--recommend", "--recommend"},
         {"corebalancer", "--samples", "1", "--samples", "2"},
         {"corebalancer", "--help", "--processes"}
     };
@@ -351,6 +364,29 @@ void windows_lifecycle()
     std::cout << "  Access-denied rows across the three real startup snapshots: " << denied << '\n';
 }
 
+void windows_decision_lifecycle()
+{
+    MonitorLifecycle<MonitoringSession> lifecycle;
+    for (const bool processes : {false, true, true}) {
+        const auto factory = [=] { return std::make_unique<MonitoringSession>(processes, true, true); };
+        check(lifecycle.start(factory) && lifecycle.start(factory) && lifecycle.observer(), "Dry-run lifecycle did not start");
+        const auto* started = lifecycle.observer()->decision();
+        check(started && !started->time && started->recommendation_count == 0 && started->assessed == 0,
+              "Live restart reused decision or foreground state");
+        lifecycle.observer()->collect();
+        const auto* active = lifecycle.observer()->decision();
+        check(active && active->time && active->processes_enabled == processes && active->recommendation_count == 0,
+              "Live first decision skipped warm-up or process consent");
+        check(processes || active->foreground.status == ForegroundStatus::disabled,
+              "System-only dry run sampled foreground process information");
+        check(lifecycle.stop() && lifecycle.stop() && !lifecycle.observer() && lifecycle.state() == MonitorState::off,
+              "Dry-run lifecycle did not cleanly return to OFF");
+    }
+    bool rejected = false;
+    try { MonitoringSession invalid(false, false, true); } catch (const std::invalid_argument&) { rejected = true; }
+    check(rejected, "Session API allowed decision evaluation without pressure analysis");
+}
+
 void run(const char* name, void (*test)())
 {
     test();
@@ -371,6 +407,15 @@ int main(int argc, char* argv[])
             print_pressure_example();
             return 0;
         }
+        if (argc == 2 && std::string_view(argv[1]) == "--decision-windows-integration") {
+            run("real decision lifecycle and system-only process consent", windows_decision_lifecycle);
+            std::cout << checks << " Windows decision lifecycle assertions passed\n" << std::flush;
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--decision-example") {
+            print_decision_example();
+            return 0;
+        }
         if (argc != 1) {
             return 2;
         }
@@ -381,6 +426,7 @@ int main(int argc, char* argv[])
         run("simulated lifecycle and cleanup", simulated_lifecycle);
         std::cout << checks << " regression assertions passed across 5 suites\n";
         run_pressure_tests();
+        run_decision_tests();
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';
         return 1;
