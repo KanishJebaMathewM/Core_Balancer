@@ -14,14 +14,14 @@ public:
     explicit MonitoringSession(bool include_processes, bool analyze = false, bool recommend = false);
     void initialize();
     void close();
-    const SystemSample& collect();
+    const SystemSample& collect(CycleTiming* timing = nullptr);
     const ProcessSnapshot* processes() const noexcept;
     const PressureResult* pressure() const noexcept;
     const DecisionResult* decision() const noexcept;
     double decision_core_microseconds() const noexcept { return decision_core_microseconds_; }
 
 private:
-    const SystemSample& collect_samples();
+    const SystemSample& collect_samples(CycleTiming* timing = nullptr);
     SystemSampler system_;
     std::optional<ProcessSampler> processes_;
     std::unique_ptr<PressureAnalyzer> analyzer_;

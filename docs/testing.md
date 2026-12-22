@@ -16,11 +16,14 @@ Build the monitor and test executable using [the build instructions](building.md
 .\build\corebalancer.exe --analyze --processes --recommend --top 5 --sort cpu --samples 35
 .\build\corebalancer_tests.exe --decision-windows-integration
 .\build\corebalancer_tests.exe --decision-example
+.\build\corebalancer.exe --analyze --processes --recommend --diagnostics --top 5 --sort cpu --samples 35
 ```
 
 The default suite uses synthetic data and simulated resources. It covers PID reuse, missing and invalid baselines, rate arithmetic, inaccessible samples, ranking, argument handling, bounded windows, pressure transitions, correlation, and lifecycle. A fixed-seed 100,000-observation stream is replayed against two analyzers and checks history, metric, state, and attribution invariants. `--pressure-example` renders a synthetic fixture through the production reporter. The opt-in Windows integration mode takes local snapshots and verifies fresh analyzer history after restart. Keep its output local.
 
 Decision tests exercise foreground protection, missing identity, independent resource policies, ranking, cooldown, restart, and expiration. A separate fixed-seed 100,000-observation decision stream checks deterministic output and independent safety conditions for each recommendation. `--decision-example` prints a purely synthetic policy-eligible contributor. The live decision lifecycle check verifies system-only consent and fresh evidence after restart. To compare decisions against Phase 2, run matching process and sample flags on both binaries and add only `--recommend` to the Phase 3 command. The Phase 3 final block includes median, P95, and maximum core evaluation time for up to 128 samples. This timing starts after Windows metadata queries.
+
+The reliability suite checks pending pressure, repeated observation gaps, stale evidence isolation, foreground revalidation and the fixed cadence against 100,000 synthetic transitions. For a natural monitoring comparison, keep process mode, sample count and output destination consistent. Preserve a previous binary and record its measured intervals and resource usage. `--diagnostics` on the revised binary can also report per-stage timing and missed deadlines. Document unavailable baseline timing fields as unavailable. See [timing semantics](reliability.md).
 
 To check cancellation, start the monitor without a sample limit and press Ctrl+C after a report. Verify that the application finishes cleanup and exits successfully. A query already in progress can delay the stop.
 

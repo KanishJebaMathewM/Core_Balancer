@@ -69,9 +69,13 @@ SystemSampler::SystemSampler()
     }
 }
 
-const SystemSample& SystemSampler::collect()
+const SystemSample& SystemSampler::collect(CycleTiming* timing)
 {
-    pdh_.collect();
+    const StageTimer system_timer(timing, TimingStage::system);
+    {
+        const StageTimer pdh_timer(timing, TimingStage::pdh);
+        pdh_.collect();
+    }
     const auto now = Clock::now();
     sample_.monotonic_timestamp = now;
     sample_.timestamp = std::chrono::system_clock::now();

@@ -12,7 +12,7 @@ Windows expose valid seconds, coverage relative to the full window, average over
 
 Duplicate times are ignored. A backward or non-finite timestamp discards the observation and clears evidence. A gap greater than eight seconds clears available analysis history, and that first post-gap observation contributes no rates. A missing counter leaves the current result unknown. A short outage can retain the prior severity internally while fresh evidence accumulates. More than eight seconds since a valid reading clears that severity. No UTC timestamps enter duration calculations.
 
-The reporter distinguishes pending instantaneous evidence from the sustained state. Bounded gap records and last-valid diagnostics survive forward gaps separately from the analysis windows.
+The reporter distinguishes pending instantaneous evidence from the sustained state. Bounded gap records and last-valid diagnostics survive forward gaps separately from the analysis windows. See [monitoring reliability](reliability.md).
 
 ## Provisional thresholds
 

@@ -154,8 +154,9 @@ void select(Leaders& leaders, const ProcessSample& row, std::optional<T> Process
     *place = &row;
 }
 
-void collect_candidate_metadata(DecisionProcessFrame& frame, const ProcessSnapshot& snapshot)
+void collect_candidate_metadata(DecisionProcessFrame& frame, const ProcessSnapshot& snapshot, CycleTiming* timing)
 {
+    const StageTimer timer(timing, TimingStage::decision_metadata);
     std::array<Leaders, index(ContributorMetric::count)> leaders{};
     for (const auto& row : snapshot.rows) {
         if (!verified(row)) {
@@ -186,7 +187,7 @@ void collect_candidate_metadata(DecisionProcessFrame& frame, const ProcessSnapsh
 
 } // namespace
 
-DecisionProcessFrame collect_decision_processes(const ProcessSnapshot& snapshot)
+DecisionProcessFrame collect_decision_processes(const ProcessSnapshot& snapshot, CycleTiming* timing)
 {
     DecisionProcessFrame frame;
     frame.observed = snapshot.rows.size();
@@ -196,9 +197,16 @@ DecisionProcessFrame collect_decision_processes(const ProcessSnapshot& snapshot)
         frame.foreground.status = ForegroundStatus::unverified;
         return frame;
     }
-    const auto focused = foreground_window();
-    collect_candidate_metadata(frame, snapshot);
-    frame.foreground = foreground_identity(snapshot, focused);
+    WindowIdentity focused{};
+    {
+        const StageTimer timer(timing, TimingStage::foreground);
+        focused = foreground_window();
+    }
+    collect_candidate_metadata(frame, snapshot, timing);
+    {
+        const StageTimer timer(timing, TimingStage::foreground);
+        frame.foreground = foreground_identity(snapshot, focused);
+    }
     return frame;
 }
 

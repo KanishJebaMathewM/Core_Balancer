@@ -23,7 +23,7 @@ Run the [README build block](../README.md#build) from the repository root. It de
 To build the test executable, continue in the same PowerShell session after the README build block.
 
 ```powershell
-& $compiler @flags tests\test_main.cpp tests\pressure_tests.cpp tests\decision_tests.cpp @commonSources -o build\corebalancer_tests.exe -lpdh -lpsapi -luser32 -ladvapi32
+& $compiler @flags tests\test_main.cpp tests\pressure_tests.cpp tests\decision_tests.cpp tests\reliability_tests.cpp @commonSources -o build\corebalancer_tests.exe -lpdh -lpsapi -luser32 -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "CoreBalancer test build failed (exit $LASTEXITCODE)." }
 .\build\corebalancer_tests.exe
 ```

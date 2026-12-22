@@ -43,29 +43,33 @@ void MonitoringSession::close()
     }
 }
 
-const SystemSample& MonitoringSession::collect()
+const SystemSample& MonitoringSession::collect(CycleTiming* timing)
 {
-    const auto& sample = collect_samples();
+    const auto& sample = collect_samples(timing);
     if (analyzer_) {
         const auto* snapshot = processes();
-        analyzer_->observe(sample.monotonic_timestamp, sample, snapshot);
+        {
+            const StageTimer timer(timing, TimingStage::pressure);
+            analyzer_->observe(sample.monotonic_timestamp, sample, snapshot);
+        }
         if (decision_engine_) {
             std::optional<DecisionProcessFrame> frame;
-            if (snapshot) { frame = collect_decision_processes(*snapshot); }
+            if (snapshot) { frame = collect_decision_processes(*snapshot, timing); }
             const auto started = std::chrono::steady_clock::now();
             decision_engine_->observe(analyzer_->latest(), frame ? &*frame : nullptr, started);
             decision_core_microseconds_ = std::chrono::duration<double, std::micro>(
                 std::chrono::steady_clock::now() - started).count();
+            if (timing) { timing->add(TimingStage::decision, decision_core_microseconds_ / 1000); }
         }
     }
     return sample;
 }
 
-const SystemSample& MonitoringSession::collect_samples()
+const SystemSample& MonitoringSession::collect_samples(CycleTiming* timing)
 {
-    const auto& sample = system_.collect();
+    const auto& sample = system_.collect(timing);
     if (processes_) {
-        processes_->collect();
+        processes_->collect(timing);
     }
     return sample;
 }

@@ -22,7 +22,9 @@ Analysis history is limited to 128 compact samples across a 60-second observatio
 
 Decision history is limited to 40 process identities with at most 32 short-window observations per identity, 32 recent foreground identities, and a fixed recommendation history. The adapter compares account and logon identifiers in memory during the query and retains eligibility results rather than SID or token values. Decision output can display a foreground or contributor PID. System-only recommendations do not query foreground windows, tokens, or detailed process information. Foreground sampling uses periodic PID checks without titles, content, input collection, or hooks.
 
-Samples and status messages go to standard output. Error messages go to standard error. CoreBalancer creates no automatic persistent monitoring logs. Other software can retain output. Shell redirection, terminal scrollback or logging, screenshots, and copied output can expose process names, PIDs, timestamps, and activity patterns when shared. Review and redact any capture before sharing it.
+Timing diagnostics keep bounded elapsed timings and deadline counts in memory until the session closes. Pressure diagnostics keep up to eight monotonic gap boundaries and a small set of last-valid resource readings for up to five minutes. The monitor prints summaries to the console.
+
+Samples, status messages, and diagnostic summaries go to standard output. Error messages go to standard error. CoreBalancer creates no automatic persistent monitoring logs. Other software can retain output. Shell redirection, terminal scrollback or logging, screenshots, and copied output can expose process names, PIDs, timestamps, and activity patterns when shared. Review and redact any capture before sharing it.
 
 ## Requirements for future features
 

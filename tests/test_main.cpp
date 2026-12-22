@@ -14,6 +14,7 @@ void run_pressure_tests();
 void print_pressure_example();
 void run_decision_tests();
 void print_decision_example();
+void run_reliability_tests();
 
 namespace {
 
@@ -204,7 +205,7 @@ void command_line()
           options->top == 3 && options->sample_limit == 5, "Valid options were rejected");
     const char* help[] = {"corebalancer", "--help"};
     const auto defaults = parse_options(1, help);
-    check(defaults && !defaults->processes && !defaults->analyze && !defaults->recommend &&
+    check(defaults && !defaults->processes && !defaults->analyze && !defaults->recommend && !defaults->diagnostics &&
           parse_options(2, help) && parse_options(2, help)->help,
           "Phase 1A CLI compatibility");
     const char* analysis[] = {"corebalancer", "--analyze", "--samples", "35"};
@@ -223,6 +224,10 @@ void command_line()
     const auto tracked = parse_options(6, process_decision);
     check(tracked && tracked->recommend && tracked->processes && tracked->top == 5,
           "Combined pressure, process, and decision options were rejected");
+    const char* diagnostics[] = {"corebalancer", "--diagnostics"};
+    const auto instrumented = parse_options(2, diagnostics);
+    check(instrumented && instrumented->diagnostics && !instrumented->processes &&
+          !instrumented->analyze && !instrumented->recommend, "Diagnostics enabled other optional collection");
     const char* invalid[][5] = {
         {"corebalancer", "--samples", "0"},
         {"corebalancer", "--samples", "18446744073709551616"},
@@ -238,6 +243,7 @@ void command_line()
         {"corebalancer", "--recommend"},
         {"corebalancer", "--recommend", "--processes"},
         {"corebalancer", "--analyze", "--recommend", "--recommend"},
+        {"corebalancer", "--diagnostics", "--diagnostics"},
         {"corebalancer", "--samples", "1", "--samples", "2"},
         {"corebalancer", "--help", "--processes"}
     };
@@ -427,6 +433,7 @@ int main(int argc, char* argv[])
         std::cout << checks << " regression assertions passed across 5 suites\n";
         run_pressure_tests();
         run_decision_tests();
+        run_reliability_tests();
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';
         return 1;

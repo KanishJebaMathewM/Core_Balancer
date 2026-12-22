@@ -23,4 +23,6 @@ A decision-enabled session also initializes an empty policy engine during STARTI
 
 Ctrl+C signals the console event. The owner thread wakes from its timed wait or finishes its current collection call before cleanup. The PDH query and optional process history belong to the session. The process enumeration snapshot and each individual process handle are scoped to the collection pass.
 
+The scheduler retains the original absolute monotonic cadence across late cycles and skips deadlines already in the past. The diagnostic summary is printed after session cleanup and captures complete cycles only. See [monitoring reliability](reliability.md).
+
 OFF has no active monitoring session, process handles, or retained query. Complete exit also releases the console event and ends the CLI process. A cleanup error leaves the controller in ERROR with diagnostic information so the caller can retry cleanup. The CLI reports a successful interruption after cleanup succeeds.
