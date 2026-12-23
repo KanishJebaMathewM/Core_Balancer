@@ -6,6 +6,16 @@
 .\build\corebalancer.exe --analyze --processes --recommend --diagnostics --top 5 --sort cpu --samples 35
 ```
 
+## Export a timing summary
+
+```powershell
+.\build\corebalancer.exe --samples 5 --export-diagnostics ".\build\timing summary.txt"
+```
+
+Choose a new file in an existing folder on a local Windows drive. At the sample limit or after Ctrl+C, CoreBalancer closes the monitoring session and previews the complete report. Enter `yes` to save it, or press Enter to cancel. An existing destination is preserved. If no cycle completed, the run skips the export.
+
+The file contains the previewed deadline counts, coverage, and per-stage timing aggregates. Those aggregates reveal how long stages took to run. The report excludes timestamps, process names and identifiers, raw samples, and pressure or decision details even when those modes are enabled. Timing history remains limited to 128 observations per stage. You control how long the saved file is kept. See [Privacy](../PRIVACY.md).
+
 ## Deadlines and observer overhead
 
 The first deadline is two seconds after the scheduling loop starts. Later deadlines stay on that same monotonic cadence. After a completed cycle, every scheduled slot already in the past is skipped in one bounded calculation. CoreBalancer takes its next sample at the next due slot. This prevents a slow read or output flush from moving every future deadline and avoids back-to-back attempts to invent missed observations. Each sample retains the actual capture time and the interval measured between captures.

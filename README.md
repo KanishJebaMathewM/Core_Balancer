@@ -14,7 +14,7 @@ CPU load, paging activity, disk throughput, and memory usage answer different qu
 | Process | Optional top table by CPU, working set, private commit, or read and write transfer rates |
 | Analysis | Opt-in sustained CPU, RAM, commit, and paging assessments, with storage activity and optional process contributors |
 | Decisions | Opt-in workload classification, foreground protection, and simulated resource recommendations |
-| Diagnostics | Deadline coverage, pressure continuity, and bounded per-stage timing summaries |
+| Diagnostics | Deadline coverage, pressure continuity, bounded per-stage timings, and optional local timing export |
 | Lifecycle | Synchronous setup, timed sampling, bounded runs, and Ctrl+C shutdown |
 
 The CLI owns the sampling loop and presentation. A monitoring session owns the system sampler and, when enabled, the process sampler. Windows Performance Counters and Win32 APIs supply measurements. Process rates use elapsed monotonic time and match successive samples by PID and creation time. See [architecture](docs/architecture.md) and [lifecycle](docs/lifecycle.md).
@@ -42,7 +42,7 @@ $commonSources = @(
     'src\monitoring\system_sampler.cpp', 'src\monitoring\process_history.cpp',
     'src\monitoring\process_sampler.cpp'
 )
-& $compiler @flags src\main.cpp src\cli\report.cpp @commonSources -o build\corebalancer.exe -lpdh -lpsapi -luser32 -ladvapi32
+& $compiler @flags -municode src\main.cpp src\cli\report.cpp src\cli\diagnostics_export.cpp @commonSources -o build\corebalancer.exe -lpdh -lpsapi -luser32 -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "CoreBalancer build failed (exit $LASTEXITCODE)." }
 ```
 
@@ -58,6 +58,7 @@ See [building and troubleshooting](docs/building.md) for toolchain checks and th
 .\build\corebalancer.exe --analyze --recommend --samples 35
 .\build\corebalancer.exe --analyze --processes --recommend --top 5 --sort cpu --samples 35
 .\build\corebalancer.exe --analyze --processes --recommend --diagnostics --top 5 --sort cpu --samples 35
+.\build\corebalancer.exe --samples 5 --export-diagnostics .\build\timings.txt
 .\build\corebalancer.exe --help
 ```
 
@@ -68,6 +69,8 @@ Samples are scheduled every two seconds. Omit `--samples` for continuous monitor
 `--recommend` requires `--analyze` and adds read-only decisions. Foreground and per-process decision evidence require a separate explicit `--processes` flag. The advisor can issue system-level reviews when process eligibility is unknown. See [the decision engine](docs/decision-engine.md).
 
 `--diagnostics` prints scheduling coverage and per-stage timings after a bounded run or Ctrl+C. See [monitoring reliability](docs/reliability.md).
+
+`--export-diagnostics PATH` previews the same aggregate timing summary at the end of the run. Type `yes` to save it to a new local file at the path you chose. See [diagnostic export](docs/reliability.md#export-a-timing-summary).
 
 The [Phase 4A owned-worker test](docs/owned-worker-test.md) is a separate executable. It verifies conditional priority restoration and controller-loss containment on a worker it creates. [Phase 4B](docs/phase-4-design.md) is a proposal for reversible actions on real applications and requires a separate implementation decision.
 

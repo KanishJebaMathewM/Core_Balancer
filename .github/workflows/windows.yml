@@ -38,7 +38,7 @@ jobs:
             src/monitoring/process_history.cpp src/monitoring/process_sampler.cpp
           )
           libraries=(-lpdh -lpsapi -luser32 -ladvapi32)
-          g++ "${flags[@]}" src/main.cpp src/cli/report.cpp "${common_sources[@]}" \
+          g++ "${flags[@]}" -municode src/main.cpp src/cli/report.cpp src/cli/diagnostics_export.cpp "${common_sources[@]}" \
             -o build/corebalancer.exe "${libraries[@]}"
           g++ "${flags[@]}" tests/test_main.cpp tests/pressure_tests.cpp tests/decision_tests.cpp \
             tests/reliability_tests.cpp "${common_sources[@]}" -o build/corebalancer_tests.exe "${libraries[@]}"
@@ -67,3 +67,29 @@ jobs:
             echo 'The priority write import must appear only in the lease test executable.' >&2
             exit 1
           fi
+
+      - name: Verify diagnostic export consent and file contents
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          destination='build/timing summary.txt'
+          printf 'no\n' | ./build/corebalancer.exe --samples 1 --export-diagnostics "$destination" > build/canceled.log
+          grep -Fq 'Diagnostic export canceled.' build/canceled.log
+          test ! -e "$destination"
+
+          printf 'yes\n' | ./build/corebalancer.exe --samples 1 --processes --export-diagnostics "$destination" \
+            > build/export.log
+          tr -d '\r' < build/export.log | sed -n '/^MONITORING DIAGNOSTICS$/,/^$/p' > build/preview.txt
+          cmp build/preview.txt "$destination"
+          grep -Fq 'Completed cycles 1' "$destination"
+          if grep -Eq '^Sample |Executable|^  CPU ' "$destination"; then
+            echo 'Raw monitoring output appeared in the diagnostic export.' >&2
+            exit 1
+          fi
+
+          if printf 'yes\n' | ./build/corebalancer.exe --samples 1 --export-diagnostics "$destination" \
+            > build/collision.log 2>&1; then
+            echo 'Diagnostic export accepted an existing destination.' >&2
+            exit 1
+          fi
+          cmp build/preview.txt "$destination"

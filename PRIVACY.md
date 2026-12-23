@@ -26,8 +26,8 @@ Timing diagnostics keep bounded elapsed timings and deadline counts in memory un
 
 Samples, status messages, and diagnostic summaries go to standard output. Error messages go to standard error. CoreBalancer creates no automatic persistent monitoring logs. Other software can retain output. Shell redirection, terminal scrollback or logging, screenshots, and copied output can expose process names, PIDs, timestamps, and activity patterns when shared. Review and redact any capture before sharing it.
 
-## Requirements for future features
+## Optional diagnostic export
 
-Diagnostic export must be local, explicitly initiated by the user, and redacted by default. The user should be able to review the fields and choose the destination before anything is written. Collection should use the minimum necessary permissions and bounded retention, with no automatic cloud uploads, third-party analytics, or hidden background execution.
+`--export-diagnostics PATH` previews aggregate timings and deadline counts after the monitoring session closes. CoreBalancer creates a new file at the selected local destination only after confirmation. The file excludes raw metrics, timestamps, process identities, and paths. Timing aggregates can still reveal which stages ran and how long they took. CoreBalancer leaves retention and any later sharing of the saved report to the user. See [diagnostic export](docs/reliability.md#export-a-timing-summary).
 
 These statements describe the reviewed implementation. The surrounding terminal, operating system, and user-selected tools govern their own data handling.

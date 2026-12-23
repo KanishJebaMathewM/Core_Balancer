@@ -59,6 +59,10 @@ std::optional<Options> parse_options(int argc, const char* const argv[])
             options.recommend = true;
         } else if (argument == "--diagnostics" && !options.diagnostics) {
             options.diagnostics = true;
+        } else if (argument == "--export-diagnostics" && !options.diagnostics_export && i + 1 < argc) {
+            const std::string_view path(argv[++i]);
+            if (path.empty() || path.substr(0, 2) == "--") { return std::nullopt; }
+            options.diagnostics_export.emplace(path);
         } else if (argument == "--samples" && options.sample_limit == 0 &&
                    i + 1 < argc && parse_count(argv[++i], options.sample_limit)) {
             continue;
@@ -80,11 +84,13 @@ std::optional<Options> parse_options(int argc, const char* const argv[])
 
 void usage(std::ostream& out)
 {
-    out << "Usage: corebalancer [--samples N] [--diagnostics] [--analyze [--recommend]] [--processes [--top N] [--sort METRIC]]\n"
+    out << "Usage: corebalancer [--samples N] [--diagnostics] [--export-diagnostics PATH]\n"
+        << "                    [--analyze [--recommend]] [--processes [--top N] [--sort METRIC]]\n"
         << "Samples Windows every 2 seconds. Without a sample count, press Ctrl+C to stop.\n"
         << "--analyze reports sustained resource pressure using a bounded history.\n"
         << "--recommend adds dry-run decisions and requires --analyze. Foreground sampling requires --processes.\n"
         << "--diagnostics prints bounded timing and deadline coverage on completion or Ctrl+C.\n"
+        << "--export-diagnostics PATH previews the timing summary and asks before creating a local file.\n"
         << "Process table defaults to the top 10 by CPU. --top accepts 1 to " << max_top << ".\n"
         << "Sort metrics: cpu, working-set, private, read, write.\n";
 }

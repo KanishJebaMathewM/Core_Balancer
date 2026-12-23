@@ -228,7 +228,13 @@ void command_line()
     const auto instrumented = parse_options(2, diagnostics);
     check(instrumented && instrumented->diagnostics && !instrumented->processes &&
           !instrumented->analyze && !instrumented->recommend, "Diagnostics enabled other optional collection");
-    const char* invalid[][5] = {
+    const char* export_args[] = {"corebalancer", "--export-diagnostics", "timing summary.txt", "--samples", "2"};
+    const auto export_options = parse_options(5, export_args);
+    check(defaults && !defaults->diagnostics_export && export_options &&
+          export_options->diagnostics_export == "timing summary.txt" && export_options->sample_limit == 2 &&
+          !export_options->processes && !export_options->analyze && !export_options->recommend,
+          "Diagnostic export rejected a path with spaces or enabled other optional collection");
+    const char* invalid[][6] = {
         {"corebalancer", "--samples", "0"},
         {"corebalancer", "--samples", "18446744073709551616"},
         {"corebalancer", "--samples", "-5"},
@@ -244,12 +250,16 @@ void command_line()
         {"corebalancer", "--recommend", "--processes"},
         {"corebalancer", "--analyze", "--recommend", "--recommend"},
         {"corebalancer", "--diagnostics", "--diagnostics"},
+        {"corebalancer", "--export-diagnostics"},
+        {"corebalancer", "--export-diagnostics", ""},
+        {"corebalancer", "--export-diagnostics", "--diagnostics"},
+        {"corebalancer", "--export-diagnostics", "first.txt", "--export-diagnostics", "second.txt"},
         {"corebalancer", "--samples", "1", "--samples", "2"},
         {"corebalancer", "--help", "--processes"}
     };
     for (const auto& argv : invalid) {
         int argc = 0;
-        while (argc < 5 && argv[argc]) {
+        while (argc < 6 && argv[argc]) {
             ++argc;
         }
         check(!parse_options(argc, argv), "Invalid CLI input was accepted");

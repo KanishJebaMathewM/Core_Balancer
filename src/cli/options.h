@@ -4,6 +4,7 @@
 
 #include <iosfwd>
 #include <optional>
+#include <string>
 
 namespace corebalancer {
 
@@ -16,6 +17,7 @@ struct Options {
     ProcessSort sort = ProcessSort::cpu;
     bool recommend = false;
     bool diagnostics = false;
+    std::optional<std::string> diagnostics_export;
 };
 
 std::optional<Options> parse_options(int argc, const char* const argv[]);
