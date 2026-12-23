@@ -2,7 +2,7 @@
 
 CoreBalancer is a native Windows command-line resource monitor written in C++17. It runs in user mode and reports read-only measurements for investigating resource contention on a local machine.
 
-**Status** · Early development. System monitoring, optional process monitoring, and an explicit monitoring lifecycle are implemented.
+**Status** · Early development through Phase 4A. The monitor starts in read-only system mode. Process monitoring, pressure analysis, dry-run recommendations, and timing diagnostics are opt-in. Phase 4A adds a separate test target that exercises a priority lease on its own disposable worker.
 
 ## Why CoreBalancer
 
@@ -12,6 +12,9 @@ CPU load, paging activity, disk throughput, and memory usage answer different qu
 | --- | --- |
 | System | Total and logical CPU utilization, physical memory, system commit, paging rates, disk throughput, and disk queue length |
 | Process | Optional top table by CPU, working set, private commit, or read and write transfer rates |
+| Analysis | Opt-in sustained CPU, RAM, commit, and paging assessments, with storage activity and optional process contributors |
+| Decisions | Opt-in workload classification, foreground protection, and simulated resource recommendations |
+| Diagnostics | Deadline coverage, pressure continuity, and bounded per-stage timing summaries |
 | Lifecycle | Synchronous setup, timed sampling, bounded runs, and Ctrl+C shutdown |
 
 The CLI owns the sampling loop and presentation. A monitoring session owns the system sampler and, when enabled, the process sampler. Windows Performance Counters and Win32 APIs supply measurements. Process rates use elapsed monotonic time and match successive samples by PID and creation time. See [architecture](docs/architecture.md) and [lifecycle](docs/lifecycle.md).
@@ -31,12 +34,15 @@ $flags = @(
     '-D_WIN32_WINNT=0x0A00', '-DPSAPI_VERSION=1'
 )
 $commonSources = @(
-    'src\cli\options.cpp', 'src\cli\process_report.cpp',
+    'src\analysis\pressure_analyzer.cpp', 'src\decision\decision_engine.cpp',
+    'src\cli\options.cpp', 'src\cli\process_report.cpp', 'src\cli\pressure_report.cpp',
+    'src\cli\decision_report.cpp', 'src\monitoring\foreground_sampler.cpp',
+    'src\monitoring\diagnostics.cpp',
     'src\monitoring\monitoring_session.cpp', 'src\monitoring\pdh_session.cpp',
     'src\monitoring\system_sampler.cpp', 'src\monitoring\process_history.cpp',
     'src\monitoring\process_sampler.cpp'
 )
-& $compiler @flags src\main.cpp src\cli\report.cpp @commonSources -o build\corebalancer.exe -lpdh -lpsapi
+& $compiler @flags src\main.cpp src\cli\report.cpp @commonSources -o build\corebalancer.exe -lpdh -lpsapi -luser32 -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "CoreBalancer build failed (exit $LASTEXITCODE)." }
 ```
 
@@ -47,10 +53,23 @@ See [building and troubleshooting](docs/building.md) for toolchain checks and th
 ```powershell
 .\build\corebalancer.exe --samples 5
 .\build\corebalancer.exe --processes --top 10 --sort cpu --samples 5
+.\build\corebalancer.exe --analyze --samples 35
+.\build\corebalancer.exe --analyze --processes --top 5 --sort cpu --samples 35
+.\build\corebalancer.exe --analyze --recommend --samples 35
+.\build\corebalancer.exe --analyze --processes --recommend --top 5 --sort cpu --samples 35
+.\build\corebalancer.exe --analyze --processes --recommend --diagnostics --top 5 --sort cpu --samples 35
 .\build\corebalancer.exe --help
 ```
 
 Samples are scheduled every two seconds. Omit `--samples` for continuous monitoring and press Ctrl+C to stop. The process table defaults to ten rows sorted by CPU. Available sort keys are `cpu`, `working-set`, `private`, `read`, and `write`.
+
+`--analyze` adds periodic pressure assessments based on up to 60 seconds of existing measurements. A 35-sample run gives the 60-second window time to fill at the default cadence. See [resource pressure analysis](docs/pressure-analysis.md).
+
+`--recommend` requires `--analyze` and adds read-only decisions. Foreground and per-process decision evidence require a separate explicit `--processes` flag. The advisor can issue system-level reviews when process eligibility is unknown. See [the decision engine](docs/decision-engine.md).
+
+`--diagnostics` prints scheduling coverage and per-stage timings after a bounded run or Ctrl+C. See [monitoring reliability](docs/reliability.md).
+
+The [Phase 4A owned-worker test](docs/owned-worker-test.md) is a separate executable. It verifies conditional priority restoration and controller-loss containment on a worker it creates. [Phase 4B](docs/phase-4-design.md) is a proposal for reversible actions on real applications and requires a separate implementation decision.
 
 Synthetic example — not a real system measurement.
 
@@ -77,6 +96,6 @@ Windows may restrict access to processes and counters. The table ranks the acces
 
 ## Tests and contributions
 
-Follow [the test instructions](docs/testing.md) to run the deterministic suite, bounded CLI checks, and the optional Windows integration test. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
+Follow [the test instructions](docs/testing.md) to run the deterministic suites, bounded CLI checks, Windows integration modes, and separate owned-worker tests. Use [the contribution guide](CONTRIBUTING.md) for engineering and privacy review.
 
-The [roadmap](docs/roadmap.md) separates the current monitor from proposed diagnostic analysis and consent-based local exports. License selection is pending. This repository currently has no open-source license.
+The [roadmap](docs/roadmap.md) records completed phases and future work. License selection is pending.

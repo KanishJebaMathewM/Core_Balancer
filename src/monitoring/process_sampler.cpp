@@ -87,8 +87,9 @@ ProcessSampler::ProcessSampler()
 {
 }
 
-void ProcessSampler::collect()
+void ProcessSampler::collect(CycleTiming* timing)
 {
+    const StageTimer collection_timer(timing, TimingStage::process_collection);
     snapshot_.rows.clear();
     snapshot_.enumeration_error = 0;
     snapshot_.denied = 0;
@@ -96,9 +97,16 @@ void ProcessSampler::collect()
 
     FILETIME started{};
     GetSystemTimePreciseAsFileTime(&started);
-    const ScopedHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    DWORD error = ERROR_SUCCESS;
+    const auto get_snapshot = [&] {
+        const StageTimer timer(timing, TimingStage::enumeration);
+        const auto handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (handle == INVALID_HANDLE_VALUE) { error = GetLastError(); }
+        return handle;
+    };
+    const ScopedHandle snapshot(get_snapshot());
     if (!snapshot) {
-        snapshot_.enumeration_error = GetLastError();
+        snapshot_.enumeration_error = error;
         history_.finish_snapshot();
         return;
     }
@@ -106,14 +114,24 @@ void ProcessSampler::collect()
     const auto snapshot_started = filetime_ticks(started);
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
-    BOOL has_entry = Process32FirstW(snapshot.get(), &entry);
+    const auto step = [&](auto enumerate) {
+        const StageTimer timer(timing, TimingStage::enumeration);
+        const auto has_entry = enumerate(snapshot.get(), &entry);
+        if (!has_entry) { error = GetLastError(); }
+        return has_entry;
+    };
+    BOOL has_entry = step(Process32FirstW);
     while (has_entry) {
         auto& row = snapshot_.rows.emplace_back();
         row.pid = entry.th32ProcessID;
         row.threads = entry.cntThreads;
         static_assert(MAX_PATH == std::tuple_size<decltype(row.basename)>::value);
         std::copy_n(entry.szExeFile, row.basename.size() - 1, row.basename.begin());
-        if (const auto reading = query_process(row, snapshot_started)) {
+        const auto read = [&] {
+            const StageTimer timer(timing, TimingStage::process_queries);
+            return query_process(row, snapshot_started);
+        };
+        if (const auto reading = read()) {
             if (history_.observe(row, *reading)) {
                 ++snapshot_.rejected_cpu_deltas;
             }
@@ -121,10 +139,9 @@ void ProcessSampler::collect()
         if (row.access == ProcessAccess::denied) {
             ++snapshot_.denied;
         }
-        has_entry = Process32NextW(snapshot.get(), &entry);
+        has_entry = step(Process32NextW);
     }
 
-    const DWORD error = GetLastError();
     if (error == ERROR_NO_MORE_FILES) {
         history_.finish_snapshot();
     } else {

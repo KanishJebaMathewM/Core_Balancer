@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../model/sample.h"
+#include "diagnostics.h"
 #include "pdh_session.h"
 
 namespace corebalancer {
@@ -8,7 +9,7 @@ namespace corebalancer {
 class SystemSampler {
 public:
     SystemSampler();
-    const SystemSample& collect();
+    const SystemSample& collect(CycleTiming* timing = nullptr);
     PDH_STATUS close() noexcept { return pdh_.close(); }
 
 private:

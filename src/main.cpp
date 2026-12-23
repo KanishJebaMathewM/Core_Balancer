@@ -1,10 +1,14 @@
+#include "cli/decision_report.h"
 #include "cli/options.h"
+#include "cli/pressure_report.h"
 #include "cli/process_report.h"
 #include "cli/report.h"
 #include "monitoring/lifecycle.h"
 #include "monitoring/monitoring_session.h"
+#include "monitoring/sampling_deadline.h"
 
 #include <iostream>
+#include <sstream>
 #include <system_error>
 
 namespace {
@@ -61,13 +65,14 @@ public:
 
     bool wait_until(Clock::time_point deadline) const
     {
-        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
-        const DWORD timeout = remaining.count() > 0 ? static_cast<DWORD>(remaining.count()) : 0;
-        const DWORD result = WaitForSingleObject(stop_event, timeout);
-        if (result == WAIT_FAILED) {
-            throw_windows_error(GetLastError(), "WaitForSingleObject");
-        }
-        return result == WAIT_OBJECT_0;
+        do {
+            const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+            const DWORD timeout = remaining.count() > 0 ? static_cast<DWORD>(remaining.count()) : 0;
+            const DWORD result = WaitForSingleObject(stop_event, timeout);
+            if (result == WAIT_FAILED) { throw_windows_error(GetLastError(), "WaitForSingleObject"); }
+            if (result == WAIT_OBJECT_0) { return true; }
+        } while (Clock::now() < deadline);
+        return false;
     }
 
 private:
@@ -86,6 +91,12 @@ private:
 };
 
 using Lifecycle = corebalancer::MonitorLifecycle<corebalancer::MonitoringSession>;
+using corebalancer::TimingStage;
+
+double milliseconds(Clock::duration elapsed)
+{
+    return std::chrono::duration<double, std::milli>(elapsed).count();
+}
 
 [[noreturn]] void report_monitor_failure(const Lifecycle& lifecycle)
 {
@@ -108,36 +119,63 @@ using Lifecycle = corebalancer::MonitorLifecycle<corebalancer::MonitoringSession
 }
 
 bool display_samples(const corebalancer::Options& options, const ConsoleStop& stop,
-                     corebalancer::MonitoringSession& session)
+                     corebalancer::MonitoringSession& session, corebalancer::MonitoringDiagnostics* diagnostics)
 {
-    auto next = Clock::now() + sample_interval;
+    corebalancer::SamplingDeadline schedule(Clock::now(), sample_interval);
     std::vector<const corebalancer::ProcessSample*> ranked;
+    corebalancer::PressureReporter pressure_reporter;
+    corebalancer::DecisionReporter decision_reporter;
+    std::ostringstream formatted;
     const auto limit = options.sample_limit;
+    bool interrupted = false;
     for (std::uint64_t displayed = 0; limit == 0 || displayed < limit; ++displayed) {
-        if (stop.wait_until(next)) {
-            return true;
+        const auto deadline = schedule.next();
+        if (stop.wait_until(deadline)) {
+            interrupted = true;
+            break;
         }
-        const auto& system = session.collect();
+        const auto woke = Clock::now();
+        corebalancer::CycleTiming cycle;
+        auto* timing = diagnostics ? &cycle : nullptr;
+        const auto& system = session.collect(timing);
         if (stop.wait_until(Clock::now())) {
-            return true;
+            interrupted = true;
+            break;
         }
-
-        corebalancer::print_sample(std::cout, displayed + 1, system);
-        if (const auto* processes = session.processes()) {
-            corebalancer::rank_processes(processes->rows, options.sort, options.top, ranked);
-            corebalancer::print_processes(std::cout, *processes, ranked);
+        std::string output;
+        {
+            const corebalancer::StageTimer timer(timing, TimingStage::formatting);
+            formatted.str({});
+            const bool final_sample = limit != 0 && displayed + 1 == limit;
+            corebalancer::print_sample(formatted, displayed + 1, system);
+            if (const auto* processes = session.processes()) {
+                corebalancer::rank_processes(processes->rows, options.sort, options.top, ranked);
+                corebalancer::print_processes(formatted, *processes, ranked);
+            }
+            if (const auto* pressure = session.pressure()) {
+                pressure_reporter.write_if_due(formatted, *pressure, final_sample);
+            }
+            if (const auto* decision = session.decision()) {
+                decision_reporter.write_if_due(formatted, *decision, session.decision_core_microseconds(), final_sample);
+            }
+            if (!formatted) { throw std::ios_base::failure("Could not format sample output"); }
+            output = formatted.str();
         }
-        if (!std::cout) {
-            throw std::ios_base::failure("Could not write sample output");
+        {
+            const corebalancer::StageTimer timer(timing, TimingStage::output);
+            std::cout << output << std::flush;
+            if (!std::cout) { throw std::ios_base::failure("Could not write sample output"); }
         }
-
-        next += sample_interval;
-        const auto now = Clock::now();
-        if (next <= now) {
-            next = now + sample_interval;
+        const auto finished = Clock::now();
+        const auto missed = schedule.complete(finished);
+        if (diagnostics) {
+            cycle.add(TimingStage::interval, system.interval_seconds * 1000);
+            cycle.add(TimingStage::wake, milliseconds(woke > deadline ? woke - deadline : Clock::duration::zero()));
+            cycle.add(TimingStage::cycle, milliseconds(finished - woke));
+            diagnostics->observe(cycle, missed, woke - deadline >= sample_interval);
         }
     }
-    return false;
+    return interrupted;
 }
 
 void monitor(const corebalancer::Options& options)
@@ -145,14 +183,16 @@ void monitor(const corebalancer::Options& options)
     ConsoleStop stop;
     Lifecycle lifecycle;
     if (!lifecycle.start([&options] {
-        return std::make_unique<corebalancer::MonitoringSession>(options.processes);
+        return std::make_unique<corebalancer::MonitoringSession>(options.processes, options.analyze, options.recommend);
     })) {
         report_monitor_failure(lifecycle);
     }
 
+    std::optional<corebalancer::MonitoringDiagnostics> diagnostics;
+    if (options.diagnostics) { diagnostics.emplace(); }
     bool interrupted;
     try {
-        interrupted = display_samples(options, stop, *lifecycle.observer());
+        interrupted = display_samples(options, stop, *lifecycle.observer(), diagnostics ? &*diagnostics : nullptr);
     } catch (...) {
         lifecycle.fail(std::current_exception());
         report_monitor_failure(lifecycle);
@@ -160,9 +200,11 @@ void monitor(const corebalancer::Options& options)
     if (!lifecycle.stop()) {
         report_monitor_failure(lifecycle);
     }
+    if (diagnostics) { corebalancer::print_diagnostics(std::cout, *diagnostics); }
     if (interrupted) {
         std::cout << "Stopped by console interrupt.\n" << std::flush;
     }
+    if (!std::cout) { throw std::ios_base::failure("Could not write final monitor output"); }
 }
 
 } // namespace

@@ -1,0 +1,19 @@
+# Proposed Phase 4B action boundary
+
+This document is a design for a separate milestone. The monitor produces read-only policy objects. Phase 4A exercises the lease in a separate executable on a disposable owned worker. The design below covers real applications and requires separate explicit owner review before implementation. See [Phase 4A](owned-worker-test.md).
+
+## Authorization and ownership
+
+An opt-in controller would keep observation, proposal, approval and execution independent. A process owner would approve a narrowly described policy for a verified ordinary workload, with an expiry and the specific permitted scope. Eligibility would have to cover the relationship to foreground components, service and protected roles, and account and session identity. Approval would be invalid if identity, foreground context, role, access or evidence changes. Missing evidence leaves the controller observing. An emergency OFF control would immediately invalidate new requests and begin conditional cleanup. Controls for earlier monitoring phases would stay available as observer entry points.
+
+## Preflight and a conditional lease
+
+A later executor would have one specifically reviewed scheduling operation, a finite lease, and explicit resource and time limits. At the application boundary it would use minimum required authorization, verify the entire PID and creation-time identity through a live handle, and recheck current account, session, critical and role protections, foreground and recent foreground state, and pressure freshness. It would read and record the original scheduling class before applying any approved change. The action identifier and intended class would be tied to that exact handle identity and lease. Each transition must report its result and release acquired resources on failure. Retrying the same identifier must recognize an already-completed operation without taking new action. A failed or indeterminate preflight leaves the process unchanged.
+
+## Recovery and rollback
+
+Lease expiry, sustained pressure recovery, process foreground transition or other protection, owner withdrawal, and monitoring stop would request rollback. Before rollback, validate the original PID and creation time again, check the still-valid lease and any relevant external ownership, and compare the current class with the one recorded as applied by this controller. If the process ended, the recorded identity is closed and its PID is never used for restoration. If another actor changed priority, preserve the newer state and report that ownership of the applied value was lost. Matching classes alone cannot establish an uninterrupted history when an external actor changes away and back. If a change cannot be safely attributed to the lease, abstain and present the evidence. Rollback and repeated OFF calls must be idempotent. An access or verification failure leaves an explicit unresolved diagnostic and leads to bounded, user-visible recovery rather than arbitrary retries.
+
+## Crash and partial failure
+
+A killed process cannot reliably undo a change from its own memory. A future design must either prove an appropriate Windows lifetime mechanism or obtain explicit permission for a minimal local recovery record under a user-controlled location. The recovery protocol must record intent and the original class before a change, distinguish committed and ambiguous operations, and include a bounded retention and verification policy. A crash between any steps needs tests with injected failures. A subsequent explicitly authorized start could inspect such a record and attempt conservative conditional rollback only when identity, class ownership, and lease can be verified. Emergency OFF must report unresolved leases truthfully. Phase 4A tests crash containment by observing the exit of the disposable worker. Phase 4B recovery for an existing application remains a design proposal.

@@ -10,9 +10,12 @@ namespace corebalancer {
 struct Options {
     std::uint64_t sample_limit = 0;
     bool processes = false;
+    bool analyze = false;
     bool help = false;
     std::size_t top = 10;
     ProcessSort sort = ProcessSort::cpu;
+    bool recommend = false;
+    bool diagnostics = false;
 };
 
 std::optional<Options> parse_options(int argc, const char* const argv[]);

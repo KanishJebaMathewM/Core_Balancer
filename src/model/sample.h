@@ -38,6 +38,7 @@ struct SystemSample {
     std::optional<std::uint64_t> self_working_set_bytes;
     std::optional<std::uint64_t> self_private_commit_bytes;
     std::optional<double> self_cpu_percent;
+    std::chrono::steady_clock::time_point monotonic_timestamp;
 };
 
 } // namespace corebalancer

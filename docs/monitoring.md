@@ -2,6 +2,8 @@
 
 The default mode samples the system. Enable process monitoring with `--processes`. Each report includes a UTC timestamp and the elapsed system sampling interval measured with a monotonic clock. The scheduler aims for a two-second interval, and PDH rates use the Windows counter timestamps.
 
+The same system samples can feed the optional [pressure analysis](pressure-analysis.md). The analyzer uses monotonic capture times for durations. The existing sample report displays UTC wall time.
+
 ## System metrics
 
 | Metric | Interpretation |
