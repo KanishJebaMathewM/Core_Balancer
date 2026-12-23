@@ -1,0 +1,69 @@
+name: Windows CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+          cache: false
+
+      - name: Build monitor and test executables
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          g++ --version
+          mkdir -p build
+          flags=(-std=c++17 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion
+                 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DPSAPI_VERSION=1)
+          common_sources=(
+            src/analysis/pressure_analyzer.cpp src/decision/decision_engine.cpp
+            src/cli/options.cpp src/cli/process_report.cpp src/cli/pressure_report.cpp src/cli/decision_report.cpp
+            src/monitoring/foreground_sampler.cpp src/monitoring/diagnostics.cpp src/monitoring/monitoring_session.cpp
+            src/monitoring/pdh_session.cpp src/monitoring/system_sampler.cpp
+            src/monitoring/process_history.cpp src/monitoring/process_sampler.cpp
+          )
+          libraries=(-lpdh -lpsapi -luser32 -ladvapi32)
+          g++ "${flags[@]}" src/main.cpp src/cli/report.cpp "${common_sources[@]}" \
+            -o build/corebalancer.exe "${libraries[@]}"
+          g++ "${flags[@]}" tests/test_main.cpp tests/pressure_tests.cpp tests/decision_tests.cpp \
+            tests/reliability_tests.cpp "${common_sources[@]}" -o build/corebalancer_tests.exe "${libraries[@]}"
+          g++ "${flags[@]}" tests/lease/test_main.cpp tests/lease/lease_model_tests.cpp \
+            tests/lease/priority_lease.cpp tests/lease/owned_worker.cpp \
+            -o build/corebalancer_lease_tests.exe -luser32 -ladvapi32
+
+      - name: Run deterministic and Windows integration tests
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          ./build/corebalancer_tests.exe
+          ./build/corebalancer_tests.exe --windows-integration
+          ./build/corebalancer_tests.exe --decision-windows-integration
+          ./build/corebalancer_lease_tests.exe --synthetic
+
+      - name: Verify dry-run output and executable boundary
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          ./build/corebalancer.exe --analyze --recommend --samples 2 > build/dry-run.log
+          grep -Fq 'System modifications NONE' build/dry-run.log
+          monitor_imports=$(objdump -p build/corebalancer.exe)
+          lease_imports=$(objdump -p build/corebalancer_lease_tests.exe)
+          if [[ $monitor_imports == *SetPriorityClass* || $lease_imports != *SetPriorityClass* ]]; then
+            echo 'The priority write import must appear only in the lease test executable.' >&2
+            exit 1
+          fi
