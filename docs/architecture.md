@@ -13,6 +13,8 @@ The CoreBalancer monitor is a single foreground Windows executable. The main thr
 | `src/decision/` | Classify workloads, apply process protection, evaluate sustained candidate evidence, and rank and retire dry-run recommendations. |
 | `src/model/` and `src/cli/` | Represent sample data and unavailable fields, parse options, rank process rows, and format console output. |
 | `tests/` | Exercise deterministic calculations, pressure scenarios, and lifecycle paths, with a separate opt-in Windows integration mode. |
+| `src/execution/` | Phase 4B policy, versioned action journal, stable-process identity, and future controlled execution infrastructure. External mutation is disabled in the normal executable. |
+| `benchmarks/` | Reproducible PowerShell benchmark orchestration for native C++ timing stages. |
 
 The CLI requests one sample from the session at a time. The system sampler reuses one report object and the counter arrays sized during initialization. The process sampler retains its current snapshot and the previous verified counters needed for deltas. It drops prior entries that disappear or lose a verified identity. The CLI then orders references to the current process rows without moving the underlying records.
 
@@ -23,3 +25,13 @@ With `--analyze`, the session passes each observer sample and its optional proce
 With `--recommend`, the observer passes the pressure result to a separate platform-independent decision engine. A process frame is available only in explicit process mode. The renderer consumes structured recommendations and owns time-based output throttling. See [dry-run resource decisions](decision-engine.md).
 
 See [monitoring](monitoring.md) for metric semantics and [lifecycle](lifecycle.md) for ownership and failure behavior.
+
+The execution subsystem has three test-only layers: `ExecutionBackend` and
+`LeaseExecutionController` implement durable-intent and conditional restoration;
+`ActionJournal` provides CRC/sequence reconciliation and cross-process locking;
+and `RecoveryWatchdog` reconciles pending/applied records when the controller is
+lost or Emergency OFF is latched. The watchdog is linked only into core/test
+targets and does not install startup registration or a persistent service. A
+test executable owns and verifies disposable workers through exact process
+handles. The normal executable contains no priority-write import or external
+mutation backend.

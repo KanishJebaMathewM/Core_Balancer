@@ -13,6 +13,39 @@
 
 Phase 4B describes a possible opt-in action boundary for real applications. It calls for verified ownership, explicit approval, fresh evidence, a finite lease, and conditional rollback. The design requires separate owner approval and review before implementation. [Phase 4B design](phase-4-design.md)
 
+Phase 4B.1 through the policy, journal, and identity-verification infrastructure is now implemented behind a disabled active-mutation boundary. The normal executable remains read-only and refuses `--enable-active-actions`. Phase 4B.4 external mutation and Phase 4B.5 operational recovery remain separate approved milestones.
+
+## Phase 4H engineering hardening
+
+Phase 4H adds CMake/CTest build authority, a versioned and locked journal protocol,
+explicit PID-and-creation-time authorization, fake-only execution control, adversarial
+tests, benchmark orchestration and warning/sanitizer build options. External-process
+mutation remains disabled. Controlled disposable-worker execution still requires a
+separate Phase 4B.4 approval.
+
+Phase 4H.8 adds a native C++17 recovery state machine and deterministic subprocess
+crash/journal exercises. A test-only owned-worker adapter now drives the hardened
+controller and Emergency OFF restoration. Independent watchdog process behavior,
+crash-transition evidence, 1,000-sample benchmarks and coverage must be recorded
+before any external-process experiment gate is recommended.
+
+Phase 5 foundation now includes a bounded synthetic responsiveness probe and
+deterministic intervention evaluation. The evaluator is platform-independent and
+has not enabled adaptive or production mutations.
+
+## Phase 4R.3 controlled optimization effectiveness
+
+A separate Windows benchmark target and PowerShell orchestrator now compare
+default scheduling, live monitoring/recommendations, and a forced priority lease
+against owned disposable workers. The intervention evaluator is connected to
+measured baseline, intervention, and post-restoration windows. The harness and
+native watchdog remain test-only. The completed repeated campaign ran 45
+randomized A/B/C trials: all 15 forced experimental priority leases were restored,
+with three outcomes classified beneficial and twelve harmful. These exploratory
+per-run classifications and descriptive variability analysis do not establish
+optimization effectiveness. Production execution remains read-only, and no
+production mutation policy is enabled.
+
 ## Other proposed work
 
 - Broader Windows compatibility and repeated overhead validation under controlled workloads.

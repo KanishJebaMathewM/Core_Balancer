@@ -2,7 +2,7 @@
 
 CoreBalancer is a native Windows command-line resource monitor written in C++17. It runs in user mode and reports read-only measurements for investigating resource contention on a local machine.
 
-**Status** · Early development through Phase 4A. The monitor starts in read-only system mode. Process monitoring, pressure analysis, dry-run recommendations, and timing diagnostics are opt-in. Phase 4A adds a separate test target that exercises a priority lease on its own disposable worker.
+**Status** · Early development with Phase 4R recovery infrastructure and a test-only controlled A/B/C experiment harness. The monitor starts in read-only system mode. Process monitoring, pressure analysis, dry-run recommendations, and timing diagnostics are opt-in. Stable process identity, durable action journaling, the independent recovery watchdog, and controlled priority leases with restoration support are implemented for test-only execution. Production execution remains read-only and refuses active mutation. The 45 repeated A/B/C trials classified three of 15 experimental leases as beneficial and twelve as harmful; all 15 leases were restored. These exploratory results do not establish optimization effectiveness.
 
 ## Why CoreBalancer
 
@@ -15,38 +15,32 @@ CPU load, paging activity, disk throughput, and memory usage answer different qu
 | Analysis | Opt-in sustained CPU, RAM, commit, and paging assessments, with storage activity and optional process contributors |
 | Decisions | Opt-in workload classification, foreground protection, and simulated resource recommendations |
 | Diagnostics | Deadline coverage, pressure continuity, bounded per-stage timings, and optional local timing export |
+| Recovery infrastructure | Stable PID-and-creation-time identity, durable action journaling, and an independent test-only recovery watchdog |
 | Lifecycle | Synchronous setup, timed sampling, bounded runs, and Ctrl+C shutdown |
+| Controlled experiments | Phase 4R.3 test-only A/B/C benchmark with disposable workers, controlled priority leases and restoration, responsiveness measurement, intervention evaluation, and raw latency/throughput measurements |
 
-The CLI owns the sampling loop and presentation. A monitoring session owns the system sampler and, when enabled, the process sampler. Windows Performance Counters and Win32 APIs supply measurements. Process rates use elapsed monotonic time and match successive samples by PID and creation time. See [architecture](docs/architecture.md) and [lifecycle](docs/lifecycle.md).
+The CLI owns the sampling loop and presentation. A monitoring session owns the system sampler and, when enabled, the process sampler. Windows Performance Counters and Win32 APIs supply measurements. Process rates use elapsed monotonic time and match successive samples by PID and creation time. The separate experiment executable creates and contains its own workload workers in a Windows job; it does not enable production mutation or act on arbitrary processes. See [architecture](docs/architecture.md) and [lifecycle](docs/lifecycle.md).
 
 ## Build
 
-The current build has been tested on 64-bit Windows 10 using Windows PowerShell 5.1 and the MSYS2 UCRT64 G++ 13.2 toolchain. You need the UCRT64 C++ compiler and its Windows headers, import libraries, and runtime DLLs available through the toolchain installation. Put its bin directory on your shell's PATH.
+The current build has been tested on 64-bit Windows using Windows PowerShell and the MSYS2 UCRT64 toolchain. You need CMake, the UCRT64 C++ compiler and its Windows headers, import libraries, and runtime DLLs. Put the toolchain bin directory on your shell's PATH.
 
-Run from the repository root in PowerShell.
+Run from the repository root in PowerShell. CMake is the authoritative build and test workflow; it builds the production monitor, test executables, recovery watchdog, and the isolated experiment harness.
 
 ```powershell
+$cmake = (Get-Command cmake.exe -CommandType Application -ErrorAction Stop).Source
+$ctest = (Get-Command ctest.exe -CommandType Application -ErrorAction Stop).Source
 $compiler = (Get-Command g++.exe -CommandType Application -ErrorAction Stop).Source
-New-Item -ItemType Directory -Path .\build -Force | Out-Null
-$flags = @(
-    '-std=c++17', '-O2', '-Wall', '-Wextra', '-Wpedantic', '-Wconversion',
-    '-Wsign-conversion', '-DWIN32_LEAN_AND_MEAN', '-DNOMINMAX',
-    '-D_WIN32_WINNT=0x0A00', '-DPSAPI_VERSION=1'
-)
-$commonSources = @(
-    'src\analysis\pressure_analyzer.cpp', 'src\decision\decision_engine.cpp',
-    'src\cli\options.cpp', 'src\cli\process_report.cpp', 'src\cli\pressure_report.cpp',
-    'src\cli\decision_report.cpp', 'src\monitoring\foreground_sampler.cpp',
-    'src\monitoring\diagnostics.cpp',
-    'src\monitoring\monitoring_session.cpp', 'src\monitoring\pdh_session.cpp',
-    'src\monitoring\system_sampler.cpp', 'src\monitoring\process_history.cpp',
-    'src\monitoring\process_sampler.cpp'
-)
-& $compiler @flags -municode src\main.cpp src\cli\report.cpp src\cli\diagnostics_export.cpp @commonSources -o build\corebalancer.exe -lpdh -lpsapi -luser32 -ladvapi32
-if ($LASTEXITCODE -ne 0) { throw "CoreBalancer build failed (exit $LASTEXITCODE)." }
+& $cmake -S . -B build\cmake-release -G "MinGW Makefiles" `
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$compiler"
+if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
+& $cmake --build build\cmake-release --parallel
+if ($LASTEXITCODE -ne 0) { throw "CoreBalancer build failed." }
+& $ctest --test-dir build\cmake-release --output-on-failure
+if ($LASTEXITCODE -ne 0) { throw "CoreBalancer tests failed." }
 ```
 
-See [building and troubleshooting](docs/building.md) for toolchain checks and the test build command.
+See [building and troubleshooting](docs/building.md) for Debug, sanitizer, and target-specific commands.
 
 ## Run
 
@@ -72,7 +66,9 @@ Samples are scheduled every two seconds. Omit `--samples` for continuous monitor
 
 `--export-diagnostics PATH` previews the same aggregate timing summary at the end of the run. Type `yes` to save it to a new local file at the path you chose. See [diagnostic export](docs/reliability.md#export-a-timing-summary).
 
-The [Phase 4A owned-worker test](docs/owned-worker-test.md) is a separate executable. It verifies conditional priority restoration and controller-loss containment on a worker it creates. [Phase 4B](docs/phase-4-design.md) is a proposal for reversible actions on real applications and requires a separate implementation decision.
+The [Phase 4A owned-worker test](docs/owned-worker-test.md) and Phase 4R.3 experiment harness are separate test executables. They verify controlled priority leases, restoration, and controller-loss recovery only on workers they create. Phase 4B policy, journal, and identity infrastructure exists, but reversible actions on real applications remain a proposal requiring separate approval and implementation review.
+
+The [Phase 4R.3 experiment harness](docs/testing.md#phase-4r3-controlled-optimization-experiments) compares default scheduling, live monitoring/recommendations, and a forced test-only priority lease against an owned background worker. It records owned-workload responsiveness, throughput, resource use, and restoration; it does not measure human-input latency. A forced intervention is an experimental condition, not evidence that the recommendation policy selected or authorized it. Across 45 repeated trials, all 15 forced leases were restored; three intervention outcomes were classified beneficial and twelve harmful. The evidence is exploratory and does not establish optimization effectiveness.
 
 Synthetic example — not a real system measurement.
 

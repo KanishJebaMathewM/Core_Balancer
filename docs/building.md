@@ -18,25 +18,65 @@ If a library check prints only the bare filename, verify that the selected compi
 
 ## Compile
 
-Run the [README build block](../README.md#build) from the repository root. It defines the toolchain flags and common source list, builds the monitor, and places the executable under `build/`.
+## CMake and CTest build
 
-To build the test executable, continue in the same PowerShell session after the README build block.
+The CMake target graph is the authoritative source for production, deterministic test,
+Windows integration, owned-worker, independent recovery watchdog and experiment harness targets.
 
 ```powershell
-& $compiler @flags tests\test_main.cpp tests\pressure_tests.cpp tests\decision_tests.cpp tests\reliability_tests.cpp @commonSources -o build\corebalancer_tests.exe -lpdh -lpsapi -luser32 -ladvapi32
-if ($LASTEXITCODE -ne 0) { throw "CoreBalancer test build failed (exit $LASTEXITCODE)." }
-.\build\corebalancer_tests.exe
+$cmake = (Get-Command cmake.exe -CommandType Application -ErrorAction Stop).Source
+& $cmake -S . -B build\cmake-release -G "MinGW Makefiles" `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_CXX_COMPILER=(Get-Command g++.exe -CommandType Application).Source
+& $cmake --build build\cmake-release --parallel
+& (Get-Command ctest.exe -CommandType Application).Source `
+  --test-dir build\cmake-release --output-on-failure
 ```
 
-The production and test recipes use the source list, compiler flags, and Windows libraries from the validated build. The project uses a direct compiler invocation and an in-repository test harness. See [testing](testing.md) for runtime checks.
+For a Debug build:
+
+```powershell
+& $cmake -S . -B build\cmake-debug -G "MinGW Makefiles" `
+  -DCMAKE_BUILD_TYPE=Debug `
+  -DCMAKE_CXX_COMPILER=(Get-Command g++.exe -CommandType Application).Source
+& $cmake --build build\cmake-debug --parallel
+& (Get-Command ctest.exe -CommandType Application).Source `
+  --test-dir build\cmake-debug --output-on-failure
+```
+
+To turn compiler warnings into build errors:
+
+```powershell
+-DCOREBALANCER_WARNINGS_AS_ERRORS=ON
+```
+
+Coverage and sanitizer builds are optional:
+
+```powershell
+-DCOREBALANCER_ENABLE_COVERAGE=ON
+-DCOREBALANCER_ENABLE_SANITIZERS=ON
+```
+
+Coverage and sanitizer options are for GCC/MinGW validation. They do not establish
+MSVC compatibility, and they do not cover Win32 kernel or power-loss behavior.
+
+The normal CMake build includes the monitor, test executables and the test-only
+benchmark target. To build just the experiment and its independent watchdog:
+
+```powershell
+cmake --build build\cmake-release --target corebalancer_phase4r3_experiment corebalancer_test_recovery_watchdog corebalancer
+```
+
+Run CTest after building. The `corebalancer_phase4r3_experiment` target is
+test-only and does not add priority-write imports to the production monitor.
+See [testing](testing.md) for regression, recovery, and controlled experiment commands.
 
 ## Build the owned-worker test target
 
-Use the same `$compiler` and `$flags` initialized in the README. These sources are exclusive to the test target.
+The owned-worker executable is included in the CMake build; these sources are exclusive to that test target.
 
 ```powershell
-& $compiler @flags tests\lease\test_main.cpp tests\lease\lease_model_tests.cpp tests\lease\priority_lease.cpp tests\lease\owned_worker.cpp -o build\corebalancer_lease_tests.exe -luser32 -ladvapi32
-if ($LASTEXITCODE -ne 0) { throw "Owned-worker test build failed (exit $LASTEXITCODE)." }
+cmake --build build\cmake-release --target corebalancer_lease_tests
 .\build\corebalancer_lease_tests.exe --synthetic
 ```
 
