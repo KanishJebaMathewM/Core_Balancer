@@ -1,11 +1,14 @@
 #include "owned_worker.h"
 #include "priority_lease.h"
+#include "../../src/execution/action_journal.h"
+#include "../../src/execution/execution_controller.h"
 
 #include <windows.h>
 
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -178,7 +181,7 @@ std::optional<Focus> focus() noexcept
 
 enum class Finish { stopped, already_exited, job_contained, unverified };
 
-class OwnedWorker final : public PriorityBackend {
+class OwnedWorker final : public PriorityBackend, public ExecutionBackend {
 public:
     static std::unique_ptr<OwnedWorker> create()
     {
@@ -210,6 +213,57 @@ public:
         const WorkerReceipt receipt{reinterpret_cast<std::uintptr_t>(process_.get()), identity_.creation, identity_.pid};
         DWORD bytes = 0;
         return WriteFile(pipe, &receipt, sizeof(receipt), &bytes, nullptr) && bytes == sizeof(receipt);
+    }
+
+    ExecutionPreflight preflight(const StableProcessIdentity& identity) noexcept override
+    {
+        const auto reading = inspect();
+        if (reading.status != ProbeStatus::available ||
+            reading.identity.pid != identity.pid ||
+            reading.identity.creation != identity.creation_100ns) {
+            return {reading.status == ProbeStatus::available,
+                    reading.status == ProbeStatus::available &&
+                    reading.identity.pid == identity.pid &&
+                    reading.identity.creation == identity.creation_100ns,
+                    false, static_cast<std::uint32_t>(
+                        reading.priority == Priority::normal ? NORMAL_PRIORITY_CLASS :
+                        reading.priority == Priority::below_normal ? BELOW_NORMAL_PRIORITY_CLASS : 0)};
+        }
+        return {true, true, reading.priority == Priority::normal ||
+                reading.priority == Priority::below_normal,
+                static_cast<std::uint32_t>(
+                    reading.priority == Priority::normal ? NORMAL_PRIORITY_CLASS :
+                    reading.priority == Priority::below_normal ? BELOW_NORMAL_PRIORITY_CLASS : 0)};
+    }
+
+    ExecutionBackendResult apply(std::uint32_t, std::uint32_t) noexcept override
+    {
+        const auto result = write_if(Priority::normal, Priority::below_normal);
+        const auto reading = inspect();
+        return {result.accepted, reading.priority == Priority::below_normal ?
+                static_cast<std::uint32_t>(BELOW_NORMAL_PRIORITY_CLASS) :
+                static_cast<std::uint32_t>(NORMAL_PRIORITY_CLASS), result.error};
+    }
+
+    ExecutionBackendResult readback() noexcept override
+    {
+        const auto reading = inspect();
+        if (reading.status != ProbeStatus::available) {
+            return {false, 0, reading.error};
+        }
+        return {true, reading.priority == Priority::below_normal ?
+                static_cast<std::uint32_t>(BELOW_NORMAL_PRIORITY_CLASS) :
+                reading.priority == Priority::normal ?
+                static_cast<std::uint32_t>(NORMAL_PRIORITY_CLASS) : 0, 0};
+    }
+
+    ExecutionBackendResult restore(std::uint32_t, std::uint32_t) noexcept override
+    {
+        const auto result = write_if(Priority::below_normal, Priority::normal);
+        const auto reading = inspect();
+        return {result.accepted, reading.priority == Priority::normal ?
+                static_cast<std::uint32_t>(NORMAL_PRIORITY_CLASS) :
+                static_cast<std::uint32_t>(BELOW_NORMAL_PRIORITY_CLASS), result.error};
     }
 
     SafetyContext prepare_application() noexcept
@@ -357,53 +411,6 @@ HANDLE child_handle(std::string_view argument) noexcept
     return GetHandleInformation(handle, &flags) && (flags & HANDLE_FLAG_INHERIT) != 0 ? handle : nullptr;
 }
 
-const char* priority_name(std::optional<Priority> value) noexcept
-{
-    if (!value) { return "UNVERIFIED"; }
-    switch (*value) {
-    case Priority::normal: return "NORMAL";
-    case Priority::below_normal: return "BELOW_NORMAL";
-    case Priority::other: return "UNEXPECTED CLASS";
-    }
-    return "UNVERIFIED";
-}
-
-const char* stop_name(StopCause reason) noexcept
-{
-    switch (reason) {
-    case StopCause::none: return "no active lease";
-    case StopCause::expired: return "monotonic expiry";
-    case StopCause::cancelled: return "console cancellation";
-    case StopCause::monitoring_off: return "monitoring off";
-    case StopCause::controller_shutdown: return "controller shutdown";
-    case StopCause::observation_gap: return "observation gap or discontinuity";
-    case StopCause::stale_foreground: return "fresh foreground verification unavailable";
-    case StopCause::foreground_changed: return "foreground changed or target protected";
-    case StopCause::inspection_failed: return "worker inspection failed";
-    case StopCause::unverified_application: return "application verification failed";
-    }
-    return "unknown stop";
-}
-
-const char* failure_name(Failure failure) noexcept
-{
-    switch (failure) {
-    case Failure::none: return "none";
-    case Failure::duration: return "invalid lease duration";
-    case Failure::unsafe_context: return "safety evidence unavailable";
-    case Failure::worker_exited: return "worker exited";
-    case Failure::identity: return "ownership or identity mismatch";
-    case Failure::query: return "worker query failed";
-    case Failure::unexpected_original: return "original class was not NORMAL";
-    case Failure::apply_write: return "application write declined or failed";
-    case Failure::apply_verification: return "application was not verified";
-    case Failure::external_change: return "priority diverged from the applied class";
-    case Failure::restore_write: return "restoration write declined or failed";
-    case Failure::restore_verification: return "restoration was not verified";
-    }
-    return "unknown failure";
-}
-
 WorkerReceipt read_receipt(HANDLE pipe, HANDLE controller)
 {
     const auto until = LeaseClock::now() + 4s;
@@ -463,39 +470,47 @@ int run_owned_worker_test()
     require_standard_user();
     const InterruptRegistration console;
     auto worker = OwnedWorker::create();
-    PriorityLease lease(*worker, worker->identity());
-    const auto current = worker->inspect();
-    const auto evidence = worker->prepare_application();
-    const bool started = !interrupted.load(std::memory_order_relaxed) && lease.start(LeaseClock::now(), duration, evidence);
-    if (started) {
-        while (lease.result().state == LeaseState::active) {
-            if (interrupted.load(std::memory_order_relaxed)) {
-                lease.cancel(StopCause::cancelled);
-                break;
-            }
-            worker->exited(100);
-            const auto safety = worker->safety();
-            if (interrupted.load(std::memory_order_relaxed)) { lease.cancel(StopCause::cancelled); }
-            else { lease.tick(LeaseClock::now(), safety); }
-        }
-    }
-    const auto result = lease.result();
+    const auto journal_path = std::filesystem::temp_directory_path() /
+                              "corebalancer-owned-worker-phase4h.bin";
+    std::error_code ignored;
+    std::filesystem::remove(journal_path, ignored);
+    ActionJournal journal(journal_path);
+    LeaseExecutionController controller(1001, &journal);
+    const auto now = std::chrono::steady_clock::now();
+    worker->prepare_application();
+    ExecutionRequest request;
+    request.identity = {worker->identity().pid, worker->identity().creation};
+    request.original_priority = static_cast<std::uint32_t>(NORMAL_PRIORITY_CLASS);
+    request.intended_priority = static_cast<std::uint32_t>(BELOW_NORMAL_PRIORITY_CLASS);
+    request.lease_duration = duration;
+    const bool started = controller.execute(request, *worker, now);
+    if (started) { controller.emergency_off(*worker); }
+    const auto& result = controller.result();
     const auto finish = worker->finish();
     const auto stopped = finish == Finish::stopped || finish == Finish::already_exited;
-    const char* original = priority_name(result.original);
-    if (!result.original && current.status == ProbeStatus::available) { original = priority_name(current.priority); }
+    const char* original = started ? "NORMAL" : "UNVERIFIED";
+    const char* applied = result.state == ExecutionActionState::restored_verified ||
+                          result.state == ExecutionActionState::applied_verified
+                          ? "BELOW_NORMAL" : "UNVERIFIED";
+    const char* restored = result.state == ExecutionActionState::restored_verified ? "NORMAL" : "UNVERIFIED";
     std::cout << "COREBALANCER OWNED WORKER TEST\n  Ownership VERIFIED\n  Original priority "
               << original
-              << "\n  Verified applied priority " << priority_name(result.applied)
-              << "\n  Application write accepted " << (result.application_accepted ? "YES" : "NO")
-              << "\n  Configured lease duration " << duration.count() << " seconds\n  Lease end " << stop_name(result.stop)
-              << "\n  Verified restored priority " << priority_name(result.restored)
-              << "\n  Failure " << failure_name(result.failure);
-    if (result.error != 0) { std::cout << " | Windows error " << result.error; }
+              << "\n  Verified applied priority " << applied
+              << "\n  Application write accepted " << (started ? "YES" : "NO")
+              << "\n  Configured lease duration " << duration.count() << " seconds\n  Lease end state "
+              << static_cast<int>(result.stop)
+              << "\n  Verified restored priority " << restored
+              << "\n  Controller state " << static_cast<int>(result.state)
+              << "\n  Journal recovery records " << journal.reconcile().records.size();
+    if (result.observed_priority != 0) { std::cout << " | observed priority " << result.observed_priority; }
     std::cout << "\n  Worker shutdown " << (stopped ? "exited" : finish == Finish::job_contained ? "contained by job" : "unverified")
               << "\n  External processes modified 0\n" << std::flush;
-    if (!started && result.stop == StopCause::stale_foreground && stopped) { return 3; }
-    return started && result.applied == Priority::below_normal && result.restored == Priority::normal && stopped ? 0 : 1;
+    const bool success = started &&
+                         result.state == ExecutionActionState::restored_verified &&
+                         result.stop == ExecutionStopCause::emergency_off &&
+                         stopped;
+    std::filesystem::remove(journal_path, ignored);
+    return success ? 0 : 1;
 }
 
 int run_loss_controller_child(int argc, char* argv[])

@@ -206,6 +206,11 @@ bool collect_samples(const corebalancer::Options& options, corebalancer::Monitor
 
 void monitor(const corebalancer::Options& options)
 {
+    if (options.active_execution_authorized) {
+        throw std::runtime_error(
+            "Phase 4B active external-process mutation is disabled in this build; "
+            "owner approval is required before enabling the mutation backend");
+    }
     std::optional<corebalancer::MonitoringDiagnostics> diagnostics;
     if (options.diagnostics || options.diagnostics_export) { diagnostics.emplace(); }
     const bool interrupted = collect_samples(options, diagnostics ? &*diagnostics : nullptr);

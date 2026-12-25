@@ -2,8 +2,14 @@
 #include "../src/cli/process_report.h"
 #include "../src/monitoring/lifecycle.h"
 #include "../src/monitoring/monitoring_session.h"
+#include "../src/execution/action_journal.h"
+
+#include <windows.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -15,6 +21,7 @@ void print_pressure_example();
 void run_decision_tests();
 void print_decision_example();
 void run_reliability_tests();
+void run_phase4_tests();
 
 namespace {
 
@@ -234,6 +241,21 @@ void command_line()
           export_options->diagnostics_export == "timing summary.txt" && export_options->sample_limit == 2 &&
           !export_options->processes && !export_options->analyze && !export_options->recommend,
           "Diagnostic export rejected a path with spaces or enabled other optional collection");
+    const char* active[] = {"corebalancer", "--enable-active-actions", "--allow-process", "42:1234",
+                            "--action-journal", "phase4.bin", "--max-actions", "2",
+                            "--analyze", "--recommend", "--processes"};
+    const auto active_options = parse_options(11, active);
+    check(active_options && active_options->active_execution_authorized &&
+          active_options->allowlist_size == 1 &&
+          active_options->allowlist[0].pid == 42 &&
+          active_options->allowlist[0].creation_100ns == 1234 &&
+          active_options->action_limit == 2,
+          "Verified process identity allowlist options were rejected");
+    const char* pid_only[] = {"corebalancer", "--enable-active-actions", "--allow-process", "42",
+                              "--action-journal", "phase4.bin", "--max-actions", "2",
+                              "--analyze", "--recommend", "--processes"};
+    check(!parse_options(11, pid_only),
+          "PID-only process authorization was accepted");
     const char* invalid[][6] = {
         {"corebalancer", "--samples", "0"},
         {"corebalancer", "--samples", "18446744073709551616"},
@@ -414,6 +436,50 @@ void run(const char* name, void (*test)())
 int main(int argc, char* argv[])
 {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "--internal-crash-stage") {
+            const int stage = std::atoi(argv[2]);
+            ActionJournal journal(std::filesystem::u8path(argv[3]));
+            ActionJournalRecord record;
+            record.action_id = 7000 + static_cast<std::uint64_t>(stage);
+            record.controller_id = 8000;
+            record.lease_id = 9000;
+            record.pid = 42;
+            record.creation_100ns = 1234;
+            record.original_priority = 32;
+            record.intended_priority = 16384;
+            if (stage >= 1) {
+                record.sequence = 1;
+                record.state = ActionJournalState::prepared;
+                journal.append(record);
+            }
+            if (stage == 2 || stage == 3 || stage >= 4) {
+                record.sequence = 2;
+                record.state = stage == 2
+                    ? ActionJournalState::ambiguous_application
+                    : stage == 3
+                    ? ActionJournalState::applied_verified
+                    : ActionJournalState::applied_verified;
+                journal.append(record);
+            }
+            if (stage >= 5) {
+                record.sequence = 3;
+                record.state = ActionJournalState::restore_pending;
+                journal.append(record);
+            }
+            if (stage >= 6) {
+                record.sequence = 4;
+                record.state = ActionJournalState::restored_verified;
+                journal.append(record);
+            }
+            if (stage == 7) {
+                std::ofstream interrupted(std::filesystem::u8path(argv[3]),
+                                          std::ios::binary | std::ios::app);
+                const char partial[] = "interrupted";
+                interrupted.write(partial, sizeof(partial) - 1);
+                interrupted.close();
+            }
+            ExitProcess(static_cast<UINT>(100 + stage));
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--windows-integration") {
             run("real lifecycle and inaccessible processes", windows_lifecycle);
             std::cout << checks << " Windows integration assertions passed\n" << std::flush;
@@ -444,6 +510,7 @@ int main(int argc, char* argv[])
         run_pressure_tests();
         run_decision_tests();
         run_reliability_tests();
+        run_phase4_tests();
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';
         return 1;

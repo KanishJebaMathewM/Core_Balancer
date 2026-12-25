@@ -27,33 +27,17 @@ jobs:
         run: |
           set -euo pipefail
           g++ --version
-          mkdir -p build
-          flags=(-std=c++17 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion
-                 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DPSAPI_VERSION=1)
-          common_sources=(
-            src/analysis/pressure_analyzer.cpp src/decision/decision_engine.cpp
-            src/cli/options.cpp src/cli/process_report.cpp src/cli/pressure_report.cpp src/cli/decision_report.cpp
-            src/monitoring/foreground_sampler.cpp src/monitoring/diagnostics.cpp src/monitoring/monitoring_session.cpp
-            src/monitoring/pdh_session.cpp src/monitoring/system_sampler.cpp
-            src/monitoring/process_history.cpp src/monitoring/process_sampler.cpp
-          )
-          libraries=(-lpdh -lpsapi -luser32 -ladvapi32)
-          g++ "${flags[@]}" -municode src/main.cpp src/cli/report.cpp src/cli/diagnostics_export.cpp "${common_sources[@]}" \
-            -o build/corebalancer.exe "${libraries[@]}"
-          g++ "${flags[@]}" tests/test_main.cpp tests/pressure_tests.cpp tests/decision_tests.cpp \
-            tests/reliability_tests.cpp "${common_sources[@]}" -o build/corebalancer_tests.exe "${libraries[@]}"
-          g++ "${flags[@]}" tests/lease/test_main.cpp tests/lease/lease_model_tests.cpp \
-            tests/lease/priority_lease.cpp tests/lease/owned_worker.cpp \
-            -o build/corebalancer_lease_tests.exe -luser32 -ladvapi32
+          pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-cmake
+          cmake -S . -B build -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCOREBALANCER_WARNINGS_AS_ERRORS=ON
+          cmake --build build --parallel
 
       - name: Run deterministic and Windows integration tests
         shell: msys2 {0}
         run: |
           set -euo pipefail
-          ./build/corebalancer_tests.exe
-          ./build/corebalancer_tests.exe --windows-integration
-          ./build/corebalancer_tests.exe --decision-windows-integration
-          ./build/corebalancer_lease_tests.exe --synthetic
+          ctest --test-dir build --output-on-failure
 
       - name: Verify dry-run output and executable boundary
         shell: msys2 {0}
@@ -63,10 +47,20 @@ jobs:
           grep -Fq 'System modifications NONE' build/dry-run.log
           monitor_imports=$(objdump -p build/corebalancer.exe)
           lease_imports=$(objdump -p build/corebalancer_lease_tests.exe)
-          if [[ $monitor_imports == *SetPriorityClass* || $lease_imports != *SetPriorityClass* ]]; then
-            echo 'The priority write import must appear only in the lease test executable.' >&2
+          experiment_imports=$(objdump -p build/corebalancer_phase4r3_experiment.exe)
+          if [[ $monitor_imports == *SetPriorityClass* || \
+                $lease_imports != *SetPriorityClass* || \
+                $experiment_imports != *SetPriorityClass* ]]; then
+            echo 'Priority writes must be absent from production and present only in owned-worker test targets.' >&2
             exit 1
           fi
+          if ./build/corebalancer.exe --enable-active-actions --allow-process 1:1 \
+               --action-journal build/active-refusal.bin --max-actions 1 \
+               --analyze --recommend --processes --samples 1 > build/active-refusal.log 2>&1; then
+            echo 'Production executable unexpectedly accepted active mutation authorization.' >&2
+            exit 1
+          fi
+          grep -Fq 'active external-process mutation is disabled' build/active-refusal.log
 
       - name: Verify diagnostic export consent and file contents
         shell: msys2 {0}

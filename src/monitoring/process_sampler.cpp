@@ -33,12 +33,17 @@ std::uint64_t filetime_ticks(const FILETIME& value)
     return (static_cast<std::uint64_t>(value.dwHighDateTime) << 32) | value.dwLowDateTime;
 }
 
-std::optional<ProcessReading> query_process(ProcessSample& row, std::uint64_t snapshot_started_100ns)
+std::optional<ProcessReading> query_process(ProcessSample& row,
+                                            std::uint64_t snapshot_started_100ns,
+                                            CycleTiming* timing)
 {
     if (row.pid == 0) {
         return std::nullopt;
     }
-    const ScopedHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, row.pid));
+    const ScopedHandle process([&]() {
+        const StageTimer timer(timing, TimingStage::process_handle_open);
+        return OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, row.pid);
+    }());
     if (!process) {
         row.access = GetLastError() == ERROR_ACCESS_DENIED ? ProcessAccess::denied
                                                           : ProcessAccess::unavailable;
@@ -46,9 +51,15 @@ std::optional<ProcessReading> query_process(ProcessSample& row, std::uint64_t sn
     }
 
     FILETIME creation{}, exit{}, kernel{}, user{};
-    const BOOL got_times = GetProcessTimes(process.get(), &creation, &exit, &kernel, &user);
-    const auto cpu_time = ProcessClock::now();
-    const auto created = filetime_ticks(creation);
+    BOOL got_times = FALSE;
+    std::uint64_t created = 0;
+    ProcessClock::time_point cpu_time{};
+    {
+        const StageTimer timer(timing, TimingStage::process_metadata);
+        got_times = GetProcessTimes(process.get(), &creation, &exit, &kernel, &user);
+        cpu_time = ProcessClock::now();
+        created = filetime_ticks(creation);
+    }
     // A newer process may have reused the PID after Toolhelp recorded its name.
     if (!got_times || created == 0 || created >= snapshot_started_100ns) {
         row.access = ProcessAccess::unverified;
@@ -129,7 +140,7 @@ void ProcessSampler::collect(CycleTiming* timing)
         std::copy_n(entry.szExeFile, row.basename.size() - 1, row.basename.begin());
         const auto read = [&] {
             const StageTimer timer(timing, TimingStage::process_queries);
-            return query_process(row, snapshot_started);
+            return query_process(row, snapshot_started, timing);
         };
         if (const auto reading = read()) {
             if (history_.observe(row, *reading)) {
