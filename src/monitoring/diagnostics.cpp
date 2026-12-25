@@ -17,6 +17,7 @@ void saturate(std::uint64_t& value, std::uint64_t increment) noexcept
 constexpr std::array labels{
     "Observed interval", "Scheduled wake lateness", "System collection", "PDH collection",
     "Process collection", "Process enumeration", "Process handle and metadata queries",
+    "Process handle opening", "Process metadata queries",
     "Foreground detection", "Decision candidate metadata", "Pressure analysis", "Decision evaluation",
     "CLI formatting", "Output and flush", "Total observation cycle"
 };
@@ -52,12 +53,13 @@ TimingSummary MonitoringDiagnostics::summary(TimingStage stage) const
 {
     const auto& series = values_[static_cast<std::size_t>(stage)];
     const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(series.measured, capacity));
-    TimingSummary result{series.measured, count, 0, 0, series.maximum};
+    TimingSummary result{series.measured, count, 0, 0, 0, series.maximum};
     if (count == 0) { return result; }
     auto ordered = series.last;
     std::sort(ordered.begin(), ordered.begin() + static_cast<std::ptrdiff_t>(count));
     result.median = ordered[(count - 1) / 2] / 2 + ordered[count / 2] / 2;
     result.p95 = ordered[(count * 95 + 99) / 100 - 1];
+    result.p99 = ordered[(count * 99 + 99) / 100 - 1];
     return result;
 }
 
@@ -80,7 +82,7 @@ void print_diagnostics(std::ostream& out, const MonitoringDiagnostics& diagnosti
         if (stats.measured == 0) { continue; }
         const double coverage = 100 * static_cast<double>(stats.measured) / static_cast<double>(diagnostics.cycles());
         out << "  " << labels[i] << " | median " << stats.median << " ms | P95 " << stats.p95
-            << " ms | max " << stats.maximum << " ms | measured " << stats.measured
+            << " ms | P99 " << stats.p99 << " ms | max " << stats.maximum << " ms | measured " << stats.measured
             << " | retained " << stats.retained << " | coverage " << coverage << "%\n";
     }
     out.flags(flags);

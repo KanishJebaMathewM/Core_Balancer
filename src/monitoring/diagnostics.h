@@ -11,6 +11,7 @@ namespace corebalancer {
 
 enum class TimingStage {
     interval, wake, system, pdh, process_collection, enumeration, process_queries,
+    process_handle_open, process_metadata,
     foreground, decision_metadata, pressure, decision, formatting, output, cycle, count
 };
 inline constexpr auto timing_stages = static_cast<std::size_t>(TimingStage::count);
@@ -47,6 +48,7 @@ struct TimingSummary {
     std::size_t retained = 0;
     double median = 0;
     double p95 = 0;
+    double p99 = 0;
     double maximum = 0;
 };
 

@@ -1,4 +1,5 @@
 #include "cli/decision_report.h"
+#include "cli/diagnostics_export.h"
 #include "cli/options.h"
 #include "cli/pressure_report.h"
 #include "cli/process_report.h"
@@ -7,9 +8,11 @@
 #include "monitoring/monitoring_session.h"
 #include "monitoring/sampling_deadline.h"
 
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <system_error>
+#include <vector>
 
 namespace {
 
@@ -178,7 +181,7 @@ bool display_samples(const corebalancer::Options& options, const ConsoleStop& st
     return interrupted;
 }
 
-void monitor(const corebalancer::Options& options)
+bool collect_samples(const corebalancer::Options& options, corebalancer::MonitoringDiagnostics* diagnostics)
 {
     ConsoleStop stop;
     Lifecycle lifecycle;
@@ -188,11 +191,9 @@ void monitor(const corebalancer::Options& options)
         report_monitor_failure(lifecycle);
     }
 
-    std::optional<corebalancer::MonitoringDiagnostics> diagnostics;
-    if (options.diagnostics) { diagnostics.emplace(); }
     bool interrupted;
     try {
-        interrupted = display_samples(options, stop, *lifecycle.observer(), diagnostics ? &*diagnostics : nullptr);
+        interrupted = display_samples(options, stop, *lifecycle.observer(), diagnostics);
     } catch (...) {
         lifecycle.fail(std::current_exception());
         report_monitor_failure(lifecycle);
@@ -200,31 +201,65 @@ void monitor(const corebalancer::Options& options)
     if (!lifecycle.stop()) {
         report_monitor_failure(lifecycle);
     }
-    if (diagnostics) { corebalancer::print_diagnostics(std::cout, *diagnostics); }
+    return interrupted;
+}
+
+void monitor(const corebalancer::Options& options)
+{
+    if (options.active_execution_authorized) {
+        throw std::runtime_error(
+            "Phase 4B active external-process mutation is disabled in this build; "
+            "owner approval is required before enabling the mutation backend");
+    }
+    std::optional<corebalancer::MonitoringDiagnostics> diagnostics;
+    if (options.diagnostics || options.diagnostics_export) { diagnostics.emplace(); }
+    const bool interrupted = collect_samples(options, diagnostics ? &*diagnostics : nullptr);
+
+    if (options.diagnostics && (!options.diagnostics_export || diagnostics->cycles() == 0)) {
+        corebalancer::print_diagnostics(std::cout, *diagnostics);
+    }
     if (interrupted) {
         std::cout << "Stopped by console interrupt.\n" << std::flush;
+    }
+    if (options.diagnostics_export) {
+        corebalancer::preview_diagnostics_export(std::filesystem::u8path(*options.diagnostics_export), *diagnostics);
     }
     if (!std::cout) { throw std::ios_base::failure("Could not write final monitor output"); }
 }
 
+std::optional<corebalancer::Options> parse_command_line(int argc, wchar_t* argv[])
+{
+    // The Windows wide entry point preserves paths outside the active ANSI code page.
+    const auto count = static_cast<std::size_t>(argc);
+    std::vector<std::string> utf8_arguments;
+    std::vector<const char*> pointers;
+    utf8_arguments.reserve(count);
+    pointers.reserve(count);
+    for (int i = 0; i < argc; ++i) {
+        utf8_arguments.push_back(std::filesystem::path(argv[i]).u8string());
+        pointers.push_back(utf8_arguments.back().c_str());
+    }
+    return corebalancer::parse_options(argc, pointers.data());
+}
+
 } // namespace
 
-int main(int argc, char* argv[])
+int wmain(int argc, wchar_t* argv[])
 {
-    const auto options = corebalancer::parse_options(argc, argv);
-    if (!options) {
-        corebalancer::usage(std::cerr);
-        return 2;
-    }
-    if (options->help) {
-        corebalancer::usage(std::cout);
-        return 0;
-    }
-
     try {
+        const auto options = parse_command_line(argc, argv);
+        if (!options) {
+            corebalancer::usage(std::cerr);
+            return 2;
+        }
+        if (options->help) {
+            corebalancer::usage(std::cout);
+            return 0;
+        }
         monitor(*options);
     } catch (const std::exception& error) {
         std::cerr << "CoreBalancer: " << error.what() << '\n';
         return 1;
     }
+    return 0;
 }

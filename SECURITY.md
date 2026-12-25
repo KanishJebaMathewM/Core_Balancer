@@ -14,6 +14,18 @@ Keep credentials, raw diagnostic logs, and personal information out of public is
 
 CoreBalancer runs as a standard user in a foreground console. System collection uses local Windows counter and query APIs. Optional process collection uses limited query access. Permission failures can leave fields unavailable. Monitoring resources are owned by the active session and released when the session stops.
 
+Phase 4B execution infrastructure is inactive by default. `--enable-active-actions` is a compatibility and authorization boundary; this build refuses active external-process mutation. Future mutation code must use stable process handles, PID and creation-time verification, allowlists, finite leases, conditional rollback, and a crash-consistent local journal. It must not use elevation silently or modify critical, foreground, protected, or non-allowlisted processes.
+
+The Phase 4H journal uses a named cross-process mutex and CRC-validated 256-byte
+records. It remains advisory recovery infrastructure, not proof of an atomic
+priority-change transaction. Power loss and simultaneous controller/watchdog failure
+remain unresolved safety limitations.
+
+The recovery watchdog is a C++17 testable state machine with no startup
+registration, service, elevation, or production mutation backend. The test
+owned-worker adapter uses exact handles and dedicated workers only. It does not
+claim elimination of Windows process-handle or priority-ownership races.
+
 Windows permissions, counter availability, and the surrounding environment constrain what the monitor can verify. The program reports resource measurements and has no security enforcement role. Host tools, redirection, and copied output can retain details beyond the monitor's lifetime.
 
 Contributors should preserve the least-privilege model. Changes that request elevation, enable debug privileges, expand process access, or collect more intrusive data require explicit scope approval and a review of the privacy and security impact.
