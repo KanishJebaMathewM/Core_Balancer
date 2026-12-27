@@ -17,7 +17,8 @@ void saturate(std::uint64_t& value, std::uint64_t increment) noexcept
 constexpr std::array labels{
     "Observed interval", "Scheduled wake lateness", "System collection", "PDH collection",
     "Process collection", "Process enumeration", "Process handle and metadata queries",
-    "Process handle opening", "Process metadata queries",
+    "Process handle opening", "Process metadata queries", "Process I/O counters",
+    "Process memory counters", "Process handle counts", "Process collection thread CPU",
     "Foreground detection", "Decision candidate metadata", "Pressure analysis", "Decision evaluation",
     "CLI formatting", "Output and flush", "Total observation cycle"
 };
@@ -38,6 +39,12 @@ void MonitoringDiagnostics::observe(const CycleTiming& timing, std::uint64_t ski
     saturate(cycles_, 1);
     saturate(missed_, skipped);
     if (late_over_period) { saturate(late_wakes_, 1); }
+    constexpr auto queries = static_cast<std::size_t>(TimingStage::process_queries);
+    const auto current_queries = timing.milliseconds[queries];
+    if (current_queries && std::isfinite(*current_queries) && *current_queries >= 0 &&
+        *current_queries > peak_process_queries_.milliseconds[queries].value_or(-1)) {
+        peak_process_queries_ = timing;
+    }
     for (std::size_t i = 0; i < values_.size(); ++i) {
         const auto value = timing.milliseconds[i];
         if (!value || !std::isfinite(*value) || *value < 0) { continue; }
@@ -85,9 +92,22 @@ void print_diagnostics(std::ostream& out, const MonitoringDiagnostics& diagnosti
             << " ms | P99 " << stats.p99 << " ms | max " << stats.maximum << " ms | measured " << stats.measured
             << " | retained " << stats.retained << " | coverage " << coverage << "%\n";
     }
+    const auto& peak = diagnostics.peak_process_queries().milliseconds;
+    if (peak[static_cast<std::size_t>(TimingStage::process_queries)]) {
+        out << "  Peak process-query cycle";
+        for (const auto stage : {TimingStage::process_collection, TimingStage::enumeration,
+                TimingStage::process_queries, TimingStage::process_handle_open, TimingStage::process_metadata,
+                TimingStage::process_io, TimingStage::process_memory, TimingStage::process_handles,
+                TimingStage::process_thread_cpu}) {
+            const auto index = static_cast<std::size_t>(stage);
+            if (peak[index]) { out << " | " << labels[index] << ' ' << *peak[index] << " ms"; }
+        }
+        out << '\n';
+    }
     out.flags(flags);
     out.precision(precision);
     out << '\n' << std::flush;
+
 }
 
 } // namespace corebalancer

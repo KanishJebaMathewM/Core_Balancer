@@ -40,4 +40,7 @@ struct InterventionEvaluationResult {
 
 InterventionEvaluationResult evaluate_intervention(const InterventionEvaluationInput& input) noexcept;
 
+// Evaluates the observed lease while rollback is still possible.
+InterventionEvaluationResult evaluate_live_intervention(const InterventionEvaluationInput& input) noexcept;
+
 } // namespace corebalancer

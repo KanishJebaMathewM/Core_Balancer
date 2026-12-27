@@ -138,7 +138,8 @@ Child launch(TestChild role, HANDLE job, HANDLE* inherited, std::size_t inherite
     startup.lpAttributeList = attributes.get();
     PROCESS_INFORMATION info{};
     if (!CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, inherited ? TRUE : FALSE,
-                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, nullptr, &startup.StartupInfo, &info)) {
+                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS,
+                        nullptr, nullptr, &startup.StartupInfo, &info)) {
         windows_error("CreateProcessW with atomic test-job membership");
     }
     const Handle thread(info.hThread);
@@ -387,7 +388,7 @@ public:
     ~InterruptRegistration() { SetConsoleCtrlHandler(interrupt_handler, FALSE); }
 };
 
-void require_standard_user()
+bool standard_user()
 {
     HANDLE raw = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) { windows_error("Read the test controller token"); }
@@ -397,7 +398,12 @@ void require_standard_user()
     if (!GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof(elevation), &bytes)) {
         windows_error("Verify the test controller is unelevated");
     }
-    if (elevation.TokenIsElevated != 0) { throw std::runtime_error("Use a standard non-elevated PowerShell session"); }
+    return elevation.TokenIsElevated == 0;
+}
+
+void require_standard_user()
+{
+    if (!standard_user()) { throw std::runtime_error("Use a standard non-elevated PowerShell session"); }
 }
 
 HANDLE child_handle(std::string_view argument) noexcept
@@ -467,7 +473,10 @@ int run_worker_child(int argc, char* argv[])
 
 int run_owned_worker_test()
 {
-    require_standard_user();
+    if (!standard_user()) {
+        std::cout << "SKIP: owned-worker controller requires a standard non-elevated session\n";
+        return 77;
+    }
     const InterruptRegistration console;
     auto worker = OwnedWorker::create();
     const auto journal_path = std::filesystem::temp_directory_path() /

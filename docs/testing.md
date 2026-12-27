@@ -80,56 +80,58 @@ adapter in the test executable. It verifies original priority, applies and readb
 a finite lease, restores through latched Emergency OFF, and mutates no process
 outside the dedicated owned worker. It is not a production mutation backend.
 
-## Phase 4R.3 controlled optimization experiments
+## Controlled CPU optimization experiments
 
-The separate `corebalancer_phase4r3_experiment` target is a Windows-only,
-test-only harness. It creates a periodic latency-sensitive worker and a
-deterministic CPU worker in a kill-on-close job, pins both to one allowed logical
-processor, and bounds the workers and experiment windows. Configuration A uses
-default scheduling; B runs the real CoreBalancer monitor with dry-run
-recommendations; C additionally applies an explicitly forced, finite
-`NORMAL`-to-`BELOW_NORMAL` lease to only its owned background worker. C is not a
-policy-selected action. The production executable remains read-only and refuses
-active actions. The native watchdog and priority writes are test-only.
+The Windows-only experimental target reuses the Phase 4R.3 harness and its
+two-child kill-on-close job. Both workers run on the same allowed logical
+processor across all four configurations. The profiles vary background duty
+cycle or the amount of work in each periodic latency job.
 
-Build the experiment, production monitor, and independent watchdog, then run a
-pilot before the repeated set:
+- A uses Windows default priority and no monitor.
+- B adds the production monitor in dry-run recommendation mode.
+- C adds a forced finite priority lease on the owned background worker.
+- D uses the same monitor and the experimental adaptive policy. It records a
+  reason when the policy declines a lease. When authorized, it reevaluates the
+  lease halfway through the window and continues only with sufficient evidence
+  of benefit. The original lease expiry still applies.
+
+All mutation uses the existing test-only priority backend, durable journal, and
+independent recovery watchdog. The production executable rejects active
+mutation. In a directly launched experiment, Ctrl+C or Ctrl+Break schedules
+Emergency OFF and conditional restoration.
+
+Build the experiment, monitor, and watchdog. Run the pilot before the repeated
+trials, and keep each campaign in a separate output directory.
 
 ```powershell
 cmake --build build\cmake-release --target corebalancer_phase4r3_experiment corebalancer_test_recovery_watchdog corebalancer --config Release
-.\benchmarks\phase4r3-run.ps1 -BuildDirectory build\cmake-release -Configuration Release `
-  -PilotOnly -OutputDirectory private\benchmarks\phase4r3-pilot
-.\benchmarks\phase4r3-run.ps1 -BuildDirectory build\cmake-release -Configuration Release `
-  -SkipPilot -Repeats 5 -OutputDirectory private\benchmarks\phase4r3-repeated
+.\benchmarks\phase4r3-run.ps1 -PilotOnly -OutputDirectory private\benchmarks\phase5a1-pilot
+.\benchmarks\phase4r3-run.ps1 -SkipPilot -PilotEvidenceDirectory private\benchmarks\phase5a1-pilot -Repeats 5 -OutputDirectory private\benchmarks\phase5a1-repeated
+python .\benchmarks\phase4r3-analyze.py .\private\benchmarks\phase5a1-repeated\run-summary.csv --output .\private\benchmarks\phase5a1-repeated\analysis.json
 ```
 
-The orchestrator randomizes A/B/C order within each repetition for low-duty,
-sustained, and bursty background contention. B and C run live read-only
-monitoring and recommendations concurrently with the owned-workload trial.
-Recommendation output is recorded separately from C's forced authorization.
-The short monitor window may not meet the decision engine's sustained-evidence
-requirements; absence of a recommendation is not evidence that the policy would
-never recommend under longer observation.
+An interrupted repeated-only campaign can resume in the same output directory.
+Pass the original seed, profiles, processor, timing, repeat count and pilot directory with
+`-Resume` and `-SkipPilot`. The runner checks the recorded order before proceeding
+and preserves artifacts from the interrupted trial under their original names.
 
-Each raw CSV contains individual scheduled wake and completion samples, phase
-summaries (P50/P95/P99/maximum and deadline-miss rates), work units per second,
-worker and monitor CPU/resource readings, watchdog CPU, journal append/reconcile
-timings, lease transition time, authorization/application/restoration status,
-and the existing intervention-evaluator outcome. `run-summary.csv` records the
-live recommendation status and randomized run order. Host/compiler metadata and
-raw output remain under ignored `private\benchmarks`; retain negative and failed
-runs. The latency probe is a synthetic scheduled-work measurement, not actual
-human-input latency. Compare independent repetitions for variability; one
-within-run evaluator result is not proof of optimization benefit.
+The campaign runner randomizes profile order and shuffles A/B/C/D within each
+profile and repetition using a recorded seed. The default trial warms up for
+70 seconds and measures 16 seconds each for baseline, treatment and
+post-restoration, followed by a two-second cooldown. The monitor
+runs at its production cadence throughout the measurement. Compare paired B?A
+to estimate the overhead of running the monitor and paired D?B and D?C to
+assess the adaptive configuration. The analyzer uses the independent block as
+the unit of replication and reports missing pairs.
 
-Summarize independent repeated runs and 95% t-intervals without discarding the
-raw observations:
-
-```powershell
-python .\benchmarks\phase4r3-analyze.py `
-  .\private\benchmarks\phase4r3-repeated\run-summary.csv `
-  --output .\private\benchmarks\phase4r3-repeated\uncertainty.json
-```
+Raw files contain per-wakeup and per-completion measurements, observed and
+expected sample counts through phase duration, throughput, memory, diagnostics,
+watchdog cost, lease duration and rollback outcomes. The evidence CSV contains
+the interval measurements used by the adaptive policy. The deadline-miss rate
+includes skipped and unfinished releases from the trial's absolute schedule.
+When a D run restores early, the treatment window still reflects the entire assigned configuration.
+The mid-window evaluator outcome covers only the actively measured checkpoint.
+Latency refers to synthetic scheduled work.
 
 ## Reproducible overhead checks
 
@@ -138,3 +140,41 @@ python .\benchmarks\phase4r3-analyze.py `
 3. Record elapsed time, process CPU seconds, peak working set and private commit, handle-count range, actual sample intervals, and access or sampling failures. Express aggregate CPU overhead as CPU seconds divided by elapsed seconds and active logical processor count. Report whether measurements include startup.
 4. Repeat trials and report the spread across runs. Use Windows performance tools to check comparable readings where practical. Document whether the reference sampling overlapped the runs and could have changed the workload.
 5. Keep actual machine captures in the ignored private report. Label published examples as synthetic.
+
+
+### Calibrated CPU pilot
+
+Build the Release targets with UCRT64 CMake and Ninja, or pass the path to
+an equivalent Windows build. Run the pilot with:
+
+    powershell -File benchmarks/phase4r3-run.ps1 -BuildDirectory build -PilotOnly
+
+The default profiles are low and sustained. Bursty and mixed remain available
+for calibration. LogicalProcessor optionally selects an allowed slot within
+the current processor group for the entire campaign. Each arm uses the same
+owned worker setup, an 80 ms release period, a 5 ms deadline and a high-resolution timer where available. Use an
+interactive Windows desktop for adaptive foreground verification. Save pilot
+data in the ignored private directory. Raw evidence records measured host and
+local busy time, process CPU time, release timestamps and every failed policy
+gate. The ambient residual is approximate and is allowed to be negative.
+
+The runner checks the pilot before running five paired repetitions. To run
+the phases separately, supply the pilot directory via PilotEvidenceDirectory
+together with SkipPilot and a new output directory. It checks that the build
+hashes and timing settings match. Missing measurements are blank in the CSV.
+Sample coverage counts the fraction of scheduled releases completed inside
+each window. Deadline miss rates include releases that were skipped or
+unfinished at the end of the window. Distinguish the full treatment assignment
+from live checkpoint results when a lease restores early.
+
+The corebalancer-adaptive-native-checkpoints CTest uses simulated workload
+and checkpoint values and real disposable worker priority reads and writes.
+It verifies durable intent, continued priority after a beneficial checkpoint,
+early rollback after a harmful checkpoint, and verified terminal journal
+records. It skips when Windows cannot verify the foreground on an interactive
+desktop. Independent watchdog recovery remains covered by its existing test.
+The legacy owned-worker controller CTest skips before worker creation when
+its session is elevated. Run it from a standard Windows session to exercise
+that authorization path. Owned fixture processes explicitly start at normal
+priority so the hosted runner's initial scheduling class cannot affect their
+baseline.

@@ -192,6 +192,13 @@ void LeaseExecutionController::tick(std::chrono::steady_clock::time_point now,
     }
 }
 
+void LeaseExecutionController::finish(ExecutionBackend& backend) noexcept
+{
+    if (result_.state == ExecutionActionState::applied_verified) {
+        restore(ExecutionStopCause::evaluation_complete, backend);
+    }
+}
+
 void LeaseExecutionController::emergency_off(ExecutionBackend& backend) noexcept
 {
     emergency_off_ = true;
@@ -209,6 +216,32 @@ const ExecutionActionResult& LeaseExecutionController::result() const noexcept
 bool LeaseExecutionController::emergency_off_latched() const noexcept
 {
     return emergency_off_;
+}
+
+bool AdaptiveLeaseFeedback::authorize(CpuEligibility eligibility, CpuClock::time_point now,
+                                      CpuClock::duration duration) noexcept
+{
+    if (disabled_ || attempted_ || cooling_down(now) || eligibility != CpuEligibility::recommend ||
+        duration <= CpuClock::duration::zero() || duration > std::chrono::seconds(23)) {
+        return false;
+    }
+    attempted_ = true;
+    expiry_ = now + duration;
+    return true;
+}
+
+bool AdaptiveLeaseFeedback::continue_lease(const InterventionEvaluationResult& evaluation,
+                                           CpuClock::time_point now) noexcept
+{
+    if (!attempted_ || disabled_ || now >= expiry_ || cooling_down(now)) { return false; }
+    if (evaluation.outcome == InterventionEvaluationOutcome::beneficial && evaluation.confidence >= 0.6) {
+        return true;
+    }
+    disabled_ = true;
+    if (evaluation.outcome == InterventionEvaluationOutcome::harmful) {
+        cooldown_until_ = now + std::chrono::seconds(30);
+    }
+    return false;
 }
 
 } // namespace corebalancer

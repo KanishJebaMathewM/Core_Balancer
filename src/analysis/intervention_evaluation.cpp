@@ -5,19 +5,19 @@
 
 namespace corebalancer {
 
-InterventionEvaluationResult evaluate_intervention(const InterventionEvaluationInput& input) noexcept
+static InterventionEvaluationResult evaluate(const InterventionEvaluationInput& input, bool live) noexcept
 {
     InterventionEvaluationResult result;
     if (input.baseline_samples < input.minimum_samples ||
         input.intervention_samples < input.minimum_samples ||
-        input.post_restore_samples < input.minimum_samples) {
+        (!live && input.post_restore_samples < input.minimum_samples)) {
         result.outcome = InterventionEvaluationOutcome::insufficient_evidence;
         return result;
     }
 
     const double baseline_latency = input.baseline.latency_p95_ms;
     const double intervention_latency = input.intervention.latency_p95_ms;
-    const double restored_latency = input.post_restore.latency_p95_ms;
+    const double restored_latency = live ? baseline_latency : input.post_restore.latency_p95_ms;
     if (!std::isfinite(baseline_latency) || !std::isfinite(intervention_latency) ||
         !std::isfinite(restored_latency) || baseline_latency <= 0.0 ||
         intervention_latency < 0.0 || restored_latency < 0.0 ||
@@ -63,7 +63,7 @@ InterventionEvaluationResult evaluate_intervention(const InterventionEvaluationI
         1.0,
         static_cast<double>(std::min({input.baseline_samples,
                                       input.intervention_samples,
-                                      input.post_restore_samples})) / 100.0);
+                                      live ? input.baseline_samples : input.post_restore_samples})) / 100.0);
     result.confidence = sample_ratio;
 
     if (result.estimated_latency_benefit_percent >= 5.0 &&
@@ -85,6 +85,17 @@ InterventionEvaluationResult evaluate_intervention(const InterventionEvaluationI
         result.outcome = InterventionEvaluationOutcome::inconclusive;
     }
     return result;
+}
+
+
+InterventionEvaluationResult evaluate_intervention(const InterventionEvaluationInput& input) noexcept
+{
+    return evaluate(input, false);
+}
+
+InterventionEvaluationResult evaluate_live_intervention(const InterventionEvaluationInput& input) noexcept
+{
+    return evaluate(input, true);
 }
 
 } // namespace corebalancer

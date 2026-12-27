@@ -11,7 +11,7 @@ namespace corebalancer {
 
 enum class TimingStage {
     interval, wake, system, pdh, process_collection, enumeration, process_queries,
-    process_handle_open, process_metadata,
+    process_handle_open, process_metadata, process_io, process_memory, process_handles, process_thread_cpu,
     foreground, decision_metadata, pressure, decision, formatting, output, cycle, count
 };
 inline constexpr auto timing_stages = static_cast<std::size_t>(TimingStage::count);
@@ -61,6 +61,7 @@ public:
     std::uint64_t missed() const noexcept { return missed_; }
     std::uint64_t late_wakes() const noexcept { return late_wakes_; }
     double schedule_coverage() const noexcept;
+    const CycleTiming& peak_process_queries() const noexcept { return peak_process_queries_; }
 
 private:
     struct Series {
@@ -71,6 +72,7 @@ private:
     };
 
     std::array<Series, timing_stages> values_{};
+    CycleTiming peak_process_queries_;
     std::uint64_t cycles_ = 0;
     std::uint64_t missed_ = 0;
     std::uint64_t late_wakes_ = 0;
