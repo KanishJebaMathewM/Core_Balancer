@@ -174,6 +174,91 @@ public:
     }
 };
 
+void adaptive_cpu_tests()
+{
+    const auto now = CpuClock::time_point{} + 30s;
+    const auto history_for = [&](double background, bool bursty) {
+        CpuWorkloadHistory history;
+        for (int i = 1; i <= 60; ++i) {
+            const auto utilization = bursty && i % 4 < 2 ? 0.02 : background;
+            history.record({CpuClock::time_point{} + i * 500ms, 500ms,
+                            utilization, utilization + 0.03, 55, utilization + 0.04});
+        }
+        return history;
+    };
+    const auto sustained = history_for(0.94, false);
+    AdaptiveCpuEvidence evidence{sustained.summarize(), 1, true, true, true, false, 0.06, true};
+    check(recommend_cpu(evidence, now) == CpuEligibility::recommend, "Sustained local pressure was rejected");
+    check(recommend_cpu(evidence, now + 3s) == CpuEligibility::stale_evidence, "Stale pressure was accepted");
+    auto candidate = evidence;
+    candidate.foreground_verified_clear = false;
+    check(recommend_cpu(candidate, now) == CpuEligibility::foreground, "Foreground action was accepted");
+    candidate = evidence;
+    candidate.workload = history_for(0.06, false).summarize();
+    check(recommend_cpu(candidate, now) == CpuEligibility::low_pressure, "Low pressure was accepted");
+    candidate.workload = history_for(0.94, true).summarize();
+    check(candidate.workload.background == CpuWorkload::bursty &&
+          recommend_cpu(candidate, now) != CpuEligibility::recommend, "Bursty pressure was accepted");
+    auto interrupted = sustained;
+    interrupted.record({now + 2s, 500ms, 0.94, 0.97, 55});
+    candidate.workload = interrupted.summarize();
+    check(recommend_cpu(candidate, now + 2s) == CpuEligibility::insufficient_evidence,
+          "Discontinuous evidence was accepted");
+    candidate = evidence;
+    candidate.available_processors = 2;
+    check(recommend_cpu(candidate, now) == CpuEligibility::low_pressure, "Available capacity was ignored");
+    candidate = evidence;
+    // A single saturated slot can coexist with 24.5% host utilization on four slots.
+    check(*candidate.workload.permitted_cpu_fraction / 4 < 0.25 &&
+          recommend_cpu(candidate, now) == CpuEligibility::recommend, "Host utilization masked local contention");
+    candidate.workload.permitted_cpu_fraction.reset();
+    check(recommend_cpu(candidate, now) == CpuEligibility::unmeasured_pressure, "Missing local pressure was accepted");
+    candidate = evidence;
+    candidate.pressure_history_complete = false;
+    candidate.estimated_background_cost = 0.11;
+    const auto failed = failed_cpu_gates(candidate, now);
+    check(failed[static_cast<std::size_t>(CpuEligibility::incomplete_pressure_history)] &&
+          failed[static_cast<std::size_t>(CpuEligibility::excessive_cost)], "Eligibility did not retain overlapping failures");
+    candidate = evidence;
+    candidate.estimated_background_cost = 0.11;
+    check(recommend_cpu(candidate, now) == CpuEligibility::excessive_cost, "High background cost was accepted");
+    candidate = evidence;
+    candidate.lease_active = true;
+    check(recommend_cpu(candidate, now) == CpuEligibility::active_lease, "Overlapping lease was accepted");
+
+    FakeExecutionBackend backend;
+    LeaseExecutionController lease(77, nullptr);
+    AdaptiveLeaseFeedback feedback;
+    const ExecutionRequest request{{42, 1234}, 32, 16384, 5s};
+    check(!feedback.authorize(CpuEligibility::recommend, now, 24s), "Oversized lease was authorized");
+    check(feedback.authorize(recommend_cpu(evidence, now), now, request.lease_duration) &&
+          lease.execute(request, backend, now), "Adaptive authorization could not reach the lease controller");
+    check(!feedback.authorize(CpuEligibility::recommend, now, 5s), "Adaptive action budget was exceeded");
+    const InterventionEvaluationInput conflicting{
+        {5, 20, 30, 20, 100, 1}, {4, 12, 20, 15, 80, 1}, {}, 100, 100, 0, 30};
+    const auto harmful = evaluate_live_intervention(conflicting);
+    check(harmful.outcome == InterventionEvaluationOutcome::harmful &&
+          !feedback.continue_lease(harmful, now + 2s), "Throughput harm did not veto latency gain");
+    lease.finish(backend);
+    check(backend.priority == 32 && lease.result().state == ExecutionActionState::restored_verified,
+          "Early rollback did not verify the original priority");
+    check(feedback.cooling_down(now + 10s) &&
+          !feedback.authorize(CpuEligibility::recommend, now + 10s, 5s) &&
+          !feedback.authorize(CpuEligibility::recommend, now + 40s, 5s), "Repeated intervention was permitted");
+
+    AdaptiveLeaseFeedback inconclusive;
+    check(inconclusive.authorize(CpuEligibility::recommend, now, 5s), "Initial authorization failed");
+    check(!inconclusive.continue_lease({InterventionEvaluationOutcome::inconclusive}, now + 1s),
+          "Inconclusive evidence continued the lease");
+    AdaptiveLeaseFeedback bounded;
+    check(bounded.authorize(CpuEligibility::recommend, now, 5s), "Bounded authorization failed");
+    const InterventionEvaluationResult beneficial{InterventionEvaluationOutcome::beneficial, 20, 0, 1};
+    check(bounded.continue_lease(beneficial, now + 4s) && !bounded.continue_lease(beneficial, now + 5s),
+          "Beneficial evaluation bypassed lease expiry");
+    bounded.emergency_off();
+    check(!bounded.continue_lease(beneficial, now + 4s), "Emergency OFF did not stop feedback");
+}
+
 void execution_controller_tests()
 {
     const auto now = std::chrono::steady_clock::time_point{};
@@ -557,6 +642,7 @@ void run_phase4_tests()
 {
     journal_tests();
     execution_controller_tests();
+    adaptive_cpu_tests();
     recovery_watchdog_tests();
     actual_crash_transition_tests();
     process_identity_tests();

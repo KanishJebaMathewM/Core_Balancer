@@ -33,6 +33,35 @@ std::uint64_t filetime_ticks(const FILETIME& value)
     return (static_cast<std::uint64_t>(value.dwHighDateTime) << 32) | value.dwLowDateTime;
 }
 
+std::optional<std::uint64_t> thread_cpu_ticks()
+{
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) {
+        return std::nullopt;
+    }
+    return filetime_ticks(kernel) + filetime_ticks(user);
+}
+
+class CollectionThreadCpu {
+public:
+    explicit CollectionThreadCpu(CycleTiming* timing) : timing_(timing)
+    {
+        if (timing_) { start_ = thread_cpu_ticks(); }
+    }
+    ~CollectionThreadCpu()
+    {
+        if (!start_) { return; }
+        const auto end = thread_cpu_ticks();
+        if (end && *end >= *start_) {
+            timing_->add(TimingStage::process_thread_cpu, static_cast<double>(*end - *start_) / 10000.0);
+        }
+    }
+
+private:
+    CycleTiming* timing_;
+    std::optional<std::uint64_t> start_;
+};
+
 std::optional<ProcessReading> query_process(ProcessSample& row,
                                             std::uint64_t snapshot_started_100ns,
                                             CycleTiming* timing)
@@ -72,20 +101,28 @@ std::optional<ProcessReading> query_process(ProcessSample& row,
                            std::nullopt};
 
     IO_COUNTERS io{};
-    if (GetProcessIoCounters(process.get(), &io)) {
+    if ([&] {
+        const StageTimer timer(timing, TimingStage::process_io);
+        return GetProcessIoCounters(process.get(), &io);
+    }()) {
         reading.io = ProcessIoReading{ProcessClock::now(), io.ReadTransferCount, io.WriteTransferCount};
     }
 
     PROCESS_MEMORY_COUNTERS_EX memory{};
     memory.cb = sizeof(memory);
-    if (GetProcessMemoryInfo(process.get(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
-                             sizeof(memory))) {
+    if ([&] {
+        const StageTimer timer(timing, TimingStage::process_memory);
+        return GetProcessMemoryInfo(process.get(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
+    }()) {
         row.working_set_bytes = memory.WorkingSetSize;
         row.private_commit_bytes = memory.PrivateUsage;
     }
 
     DWORD handles = 0;
-    if (GetProcessHandleCount(process.get(), &handles)) {
+    if ([&] {
+        const StageTimer timer(timing, TimingStage::process_handles);
+        return GetProcessHandleCount(process.get(), &handles);
+    }()) {
         row.handles = handles;
     }
     return reading;
@@ -101,6 +138,7 @@ ProcessSampler::ProcessSampler()
 void ProcessSampler::collect(CycleTiming* timing)
 {
     const StageTimer collection_timer(timing, TimingStage::process_collection);
+    const CollectionThreadCpu thread_cpu(timing);
     snapshot_.rows.clear();
     snapshot_.enumeration_error = 0;
     snapshot_.denied = 0;

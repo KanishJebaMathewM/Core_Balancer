@@ -2,6 +2,8 @@
 
 #include "action_journal.h"
 #include "process_identity.h"
+#include "analysis/intervention_evaluation.h"
+#include "decision/adaptive_cpu_policy.h"
 
 #include <chrono>
 #include <cstdint>
@@ -33,7 +35,8 @@ enum class ExecutionStopCause {
     process_exited,
     preflight_failed,
     write_failed,
-    verification_failed
+    verification_failed,
+    evaluation_complete
 };
 
 struct ExecutionRequest {
@@ -87,6 +90,7 @@ public:
               ExecutionBackend& backend,
               bool monitoring,
               bool evidence_fresh) noexcept;
+    void finish(ExecutionBackend& backend) noexcept;
     void emergency_off(ExecutionBackend& backend) noexcept;
 
     const ExecutionActionResult& result() const noexcept;
@@ -103,6 +107,24 @@ private:
     ExecutionRequest request_;
     std::chrono::steady_clock::time_point expires_;
     bool emergency_off_ = false;
+};
+
+// Session-level limits for the experimental owned-worker controller. One attempt
+// per session prevents priority oscillation, including after an inconclusive result.
+class AdaptiveLeaseFeedback {
+public:
+    bool authorize(CpuEligibility eligibility, CpuClock::time_point now,
+                   CpuClock::duration duration) noexcept;
+    bool continue_lease(const InterventionEvaluationResult& evaluation,
+                        CpuClock::time_point now) noexcept;
+    void emergency_off() noexcept { disabled_ = true; }
+    bool cooling_down(CpuClock::time_point now) const noexcept { return now < cooldown_until_; }
+
+private:
+    bool attempted_ = false;
+    bool disabled_ = false;
+    CpuClock::time_point expiry_{};
+    CpuClock::time_point cooldown_until_ = CpuClock::time_point::min();
 };
 
 } // namespace corebalancer

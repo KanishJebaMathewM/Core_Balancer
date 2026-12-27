@@ -19,7 +19,10 @@ jobs:
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
           cache: false
 
       - name: Build monitor and test executables
@@ -27,8 +30,8 @@ jobs:
         run: |
           set -euo pipefail
           g++ --version
-          pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-cmake
-          cmake -S . -B build -G "Unix Makefiles" \
+          ninja --version
+          cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCOREBALANCER_WARNINGS_AS_ERRORS=ON
           cmake --build build --parallel
@@ -61,6 +64,7 @@ jobs:
             exit 1
           fi
           grep -Fq 'active external-process mutation is disabled' build/active-refusal.log
+          test ! -e build/active-refusal.bin
 
       - name: Verify diagnostic export consent and file contents
         shell: msys2 {0}

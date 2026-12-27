@@ -51,6 +51,7 @@ set(COREBALANCER_CORE_SOURCES
   src/analysis/pressure_analyzer.cpp
   src/analysis/intervention_evaluation.cpp
   src/decision/decision_engine.cpp
+  src/decision/adaptive_cpu_policy.cpp
   src/cli/options.cpp
   src/cli/process_report.cpp
   src/cli/pressure_report.cpp
@@ -154,3 +155,9 @@ add_test(NAME corebalancer-owned-worker-controller COMMAND corebalancer_lease_te
 add_test(NAME corebalancer-independent-native-recovery
   COMMAND corebalancer_native_recovery_tests $<TARGET_FILE:corebalancer_test_recovery_watchdog>)
 set_tests_properties(corebalancer-independent-native-recovery PROPERTIES TIMEOUT 60)
+
+if(WIN32)
+  add_test(NAME corebalancer-adaptive-native-checkpoints
+    COMMAND corebalancer_phase4r3_experiment --test-adaptive-native $<TARGET_FILE:corebalancer_test_recovery_watchdog>)
+  set_tests_properties(corebalancer-adaptive-native-checkpoints PROPERTIES TIMEOUT 40 SKIP_RETURN_CODE 77)
+endif()
