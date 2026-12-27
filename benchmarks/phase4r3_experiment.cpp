@@ -226,7 +226,7 @@ Child launch(const std::wstring& executable, std::wstring command,
     startup.lpAttributeList = attributes.get();
     PROCESS_INFORMATION info{};
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
-                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, nullptr, nullptr,
+                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS, nullptr, nullptr,
                         &startup.StartupInfo, &info)) {
         win_error("launch owned benchmark worker");
     }
@@ -1382,7 +1382,11 @@ int test_adaptive_native(const std::wstring& watchdog_path)
             preflight.available && preflight.identity_match && preflight.eligible &&
                 preflight.observed_priority == normal_priority,
             foreground_clear(worker.pid), true, false, 0.06, history.summarize().continuous_seconds >= 60};
-        require(recommend_cpu(evidence, now) == CpuEligibility::recommend, "test evidence failed adaptive policy");
+        const auto recommendation = recommend_cpu(evidence, now);
+        if (recommendation != CpuEligibility::recommend) {
+            throw std::runtime_error("test evidence failed adaptive policy: " +
+                                     std::string(eligibility_reason(recommendation)));
+        }
 
         Handle worker_copy(inherited_copy(worker.process.get(),
             SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION));

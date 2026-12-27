@@ -80,7 +80,7 @@ adapter in the test executable. It verifies original priority, applies and readb
 a finite lease, restores through latched Emergency OFF, and mutates no process
 outside the dedicated owned worker. It is not a production mutation backend.
 
-## Phase 5A controlled CPU optimization experiments
+## Controlled CPU optimization experiments
 
 The Windows-only experimental target reuses the Phase 4R.3 harness and its
 two-child kill-on-close job. Both workers run on the same allowed logical
@@ -105,20 +105,20 @@ trials, and keep each campaign in a separate output directory.
 
 ```powershell
 cmake --build build\cmake-release --target corebalancer_phase4r3_experiment corebalancer_test_recovery_watchdog corebalancer --config Release
-.\benchmarks\phase4r3-run.ps1 -PilotOnly -OutputDirectory private\benchmarks\phase5a-pilot
-.\benchmarks\phase4r3-run.ps1 -SkipPilot -Repeats 5 -OutputDirectory private\benchmarks\phase5a-repeated
-python .\benchmarks\phase4r3-analyze.py .\private\benchmarks\phase5a-repeated\run-summary.csv --output .\private\benchmarks\phase5a-repeated\analysis.json
+.\benchmarks\phase4r3-run.ps1 -PilotOnly -OutputDirectory private\benchmarks\phase5a1-pilot
+.\benchmarks\phase4r3-run.ps1 -SkipPilot -PilotEvidenceDirectory private\benchmarks\phase5a1-pilot -Repeats 5 -OutputDirectory private\benchmarks\phase5a1-repeated
+python .\benchmarks\phase4r3-analyze.py .\private\benchmarks\phase5a1-repeated\run-summary.csv --output .\private\benchmarks\phase5a1-repeated\analysis.json
 ```
 
 An interrupted repeated-only campaign can resume in the same output directory.
-Pass the original seed, profile list, timing, and repetition count with
+Pass the original seed, profiles, processor, timing, repeat count and pilot directory with
 `-Resume` and `-SkipPilot`. The runner checks the recorded order before proceeding
 and preserves artifacts from the interrupted trial under their original names.
 
 The campaign runner randomizes profile order and shuffles A/B/C/D within each
 profile and repetition using a recorded seed. The default trial warms up for
-30 seconds, measures a six-second baseline, observes a six-second treatment
-window and a six-second post-restoration window, then cools down. The monitor
+70 seconds and measures 16 seconds each for baseline, treatment and
+post-restoration, followed by a two-second cooldown. The monitor
 runs at its production cadence throughout the measurement. Compare paired B?A
 to estimate the overhead of running the monitor and paired D?B and D?C to
 assess the adaptive configuration. The analyzer uses the independent block as
@@ -128,9 +128,8 @@ Raw files contain per-wakeup and per-completion measurements, observed and
 expected sample counts through phase duration, throughput, memory, diagnostics,
 watchdog cost, lease duration and rollback outcomes. The evidence CSV contains
 the interval measurements used by the adaptive policy. The deadline-miss rate
-includes unobserved 10 ms slots estimated from elapsed window time, which
-differs from the historical observed-sample rate. In a D run that restores
-early, the treatment window still reflects the entire assigned configuration.
+includes skipped and unfinished releases from the trial's absolute schedule.
+When a D run restores early, the treatment window still reflects the entire assigned configuration.
 The mid-window evaluator outcome covers only the actively measured checkpoint.
 Latency refers to synthetic scheduled work.
 
@@ -152,8 +151,8 @@ an equivalent Windows build. Run the pilot with:
 
 The default profiles are low and sustained. Bursty and mixed remain available
 for calibration. LogicalProcessor optionally selects an allowed slot within
-the current processor group for the entire campaign. Each arm uses the same owned worker setup, an 80 ms release
-period, a 5 ms deadline and a high-resolution timer where available. Use an
+the current processor group for the entire campaign. Each arm uses the same
+owned worker setup, an 80 ms release period, a 5 ms deadline and a high-resolution timer where available. Use an
 interactive Windows desktop for adaptive foreground verification. Save pilot
 data in the ignored private directory. Raw evidence records measured host and
 local busy time, process CPU time, release timestamps and every failed policy
@@ -174,3 +173,8 @@ It verifies durable intent, continued priority after a beneficial checkpoint,
 early rollback after a harmful checkpoint, and verified terminal journal
 records. It skips when Windows cannot verify the foreground on an interactive
 desktop. Independent watchdog recovery remains covered by its existing test.
+The legacy owned-worker controller CTest skips before worker creation when
+its session is elevated. Run it from a standard Windows session to exercise
+that authorization path. Owned fixture processes explicitly start at normal
+priority so the hosted runner's initial scheduling class cannot affect their
+baseline.

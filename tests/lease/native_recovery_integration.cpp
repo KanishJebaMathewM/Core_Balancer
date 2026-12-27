@@ -146,7 +146,7 @@ Child launch(const std::wstring& executable, std::wstring command,
         startup.StartupInfo.hStdError = standard_output;
     }
     PROCESS_INFORMATION info{};
-    DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
+    DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS;
     if (suspended) { flags |= CREATE_SUSPENDED; }
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE, flags,
                         nullptr, nullptr, &startup.StartupInfo, &info)) {
@@ -409,8 +409,11 @@ ScenarioResult run_scenario(const std::wstring& watchdog_exe, const std::wstring
     handles.job_watch = inheritable_copy(handles.job.get(), JOB_OBJECT_QUERY);
     const auto pid = handles.worker.pid;
     const auto creation = creation_time(handles.worker.process.get());
-    require(GetPriorityClass(handles.worker.process.get()) == worker_priority,
-            "disposable worker did not start at NORMAL priority");
+    const auto initial_priority = GetPriorityClass(handles.worker.process.get());
+    if (initial_priority != worker_priority) {
+        throw std::runtime_error("disposable worker did not start at NORMAL priority: " +
+                                 std::to_string(initial_priority));
+    }
 
     if (journal_failure) {
         std::filesystem::create_directory(journal_path, ignored);

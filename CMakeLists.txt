@@ -152,6 +152,7 @@ add_test(NAME corebalancer-windows-integration COMMAND corebalancer_tests --wind
 add_test(NAME corebalancer-decision-windows-integration COMMAND corebalancer_tests --decision-windows-integration)
 add_test(NAME corebalancer-owned-worker-synthetic COMMAND corebalancer_lease_tests --synthetic)
 add_test(NAME corebalancer-owned-worker-controller COMMAND corebalancer_lease_tests --owned-worker-test)
+set_tests_properties(corebalancer-owned-worker-controller PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME corebalancer-independent-native-recovery
   COMMAND corebalancer_native_recovery_tests $<TARGET_FILE:corebalancer_test_recovery_watchdog>)
 set_tests_properties(corebalancer-independent-native-recovery PROPERTIES TIMEOUT 60)
