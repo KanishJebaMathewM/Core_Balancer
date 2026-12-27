@@ -23,6 +23,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
+            diffutils
           cache: false
 
       - name: Build monitor and test executables
